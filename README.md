@@ -48,6 +48,10 @@ Rust axum 單一服務（綁 `127.0.0.1:8919`，前端內嵌 binary；地圖 Lea
 - 座標由 TWD97 TM2 轉換 WGS84，屬點位概略位置，非施工範圍界線。
 - 1999 於縣市交界以手機撥打可能接通鄰近縣市，請改撥已查證外縣市號碼或至官網查詢；緊急報案 110、救災救護 119。
 
+## Telegram 查詢與推播範例
+
+[`telegram/`](telegram/) 提供標準函式庫 Python Bot 範例：`/works`、`/district`、`/future`、`/sources` 指令查詢與新工程訂閱推播。token 只走環境變數、chat id 白名單，詳見 [telegram/README.md](telegram/README.md)。
+
 ## English
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-public-works-map)](https://github.com/thorughbred78ai-svg/taiwan-public-works-map/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
@@ -91,3 +95,7 @@ A single Rust axum service (binds `127.0.0.1:8919`, front end embedded; Leaflet 
 - Status is date-derived; approved-but-not-started or unrecorded extensions cannot be known from open data. On-site status follows the competent authority and site notice board.
 - Coordinates are converted from TWD97 TM2 to WGS84 and are approximate points, not work-area boundaries.
 - Mobile 1999 calls near county borders may reach a neighbouring county; use a verified out-of-county number or the homepage. Emergency: 110 police, 119 fire/ambulance.
+
+## Telegram query & push example
+
+[`telegram/`](telegram/) contains a standard-library Python bot example: `/works`, `/district`, `/future`, `/sources` queries plus new-works subscription pushes. Token via environment only, chat-ID allow-list; see [telegram/README.md](telegram/README.md).
