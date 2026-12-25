@@ -39,6 +39,7 @@ h2{font-size:17px;margin:2px 0 10px}h3{font-size:15px;margin:14px 0 8px}
 .hot{display:flex;flex-wrap:wrap;gap:10px}
 .hot .h{flex:1;min-width:220px;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 .hot .h b{font-size:19px}
+a.actlink{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;border-radius:7px;padding:9px 16px;font-size:14px;margin:4px 0 8px}
 .err{background:#fef2f2;border:1px solid #fecaca;color:var(--bad);border-radius:8px;padding:10px 12px;display:none;margin-bottom:12px}
 footer{color:var(--muted);font-size:12px;padding:8px 20px 28px;max-width:1280px;margin:0 auto;line-height:1.7}
 @media(max-width:720px){#map{height:380px}input[type=search]{min-width:200px}}
@@ -89,6 +90,13 @@ footer{color:var(--muted);font-size:12px;padding:8px 20px 28px;max-width:1280px;
   </section>
 
   <section class="card">
+    <h2 data-i18n="pccTitle"></h2>
+    <p class="note" data-i18n="pccDesc"></p>
+    <a class="actlink" href="https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001" target="_blank" rel="noopener" data-i18n="pccBtn"></a>
+    <p class="note" data-i18n="pccLimit"></p>
+  </section>
+
+  <section class="card">
     <h2 data-i18n="hotTitle"></h2>
     <div class="hot" id="hotCards"></div>
     <h3 data-i18n="countyTitle"></h3>
@@ -112,6 +120,7 @@ zh:{title:"台灣公共工程分布與施工狀態查詢平台",subtitle:"地址
 search:"地址／工程名稱／機關／廠商",searchPh:"例：中央路、污水下水道、水利局",district:"行政區",allDistricts:"全部行政區",type:"案件類別",allTypes:"全部類別",status:"施工狀態（推導）",
 ongoing:"施工中",future:"未開工",ended:"已結束",allStatus:"全部狀態",query:"查詢",csv:"下載 CSV",
 mapTitle:"公共工程分布圖（Leaflet，底圖 OpenStreetMap／NLSC 國土測繪中心）",listTitle:"工程清單",
+pccTitle:"工程會公共工程概要查詢（官方入口）",pccDesc:"可依標案名稱或執行機關，至行政院公共工程委員會「公共工程雲端服務網」查詢工程概要、施工地點與進度。",pccBtn:"前往工程會公共工程概要查詢 ↗",pccLimit:"範圍與限制：僅限 100 萬元以上在建工程，由執行機關按月填報，資料即時性以官方系統為準；該系統無公開 API，本平台僅提供官方連結導向，不串接、不代查、不儲存查詢結果，查無結果不代表無工程。",
 hotTitle:"全民督工與陳情專線彙整",countyTitle:"各縣市 1999 市民專線（22 縣市）",srcTitle:"資料來源與實測結果（2026-12-25）",
 integrated:"即時串接",linkOnly:"僅官方連結導向（未串接）",official:"官方連結",dataset:"資料集頁",
 cols:["工程名稱","行政區","施工地點","類別","申請／主辦單位","施工廠商","核准期間","狀態"],
@@ -126,6 +135,7 @@ en:{title:"Taiwan Public Works Map & Construction Status",subtitle:"Search by ad
 search:"Address / project / agency / contractor",searchPh:"e.g. sewer, water bureau, road name in zh-TW",district:"District",allDistricts:"All districts",type:"Case type",allTypes:"All types",status:"Construction status (derived)",
 ongoing:"Ongoing",future:"Not started",ended:"Ended",allStatus:"All statuses",query:"Search",csv:"Download CSV",
 mapTitle:"Public works distribution map (Leaflet; OpenStreetMap / NLSC basemaps)",listTitle:"Project list",
+pccTitle:"PCC public-works summary search (official entry)",pccDesc:"Search by tender name or executing agency on the Public Construction Commission cloud service for a project summary, construction site and progress.",pccBtn:"Open the PCC public-works summary search \u2197",pccLimit:"Scope and limits: in-construction projects of NT$1 million or more only, reported monthly by the executing agency; timeliness follows the official system. No public API is available, so this platform only links to the official entry and does not integrate, query on your behalf, or store results. No result does not mean no works exist.",
 hotTitle:"Citizen oversight & complaint hotlines",countyTitle:"County/city 1999 citizen hotlines (22)",srcTitle:"Data sources & live test results (2026-12-25)",
 integrated:"Live integrated",linkOnly:"Official link only (not integrated)",official:"Official link",dataset:"Dataset page",
 cols:["Project name (zh-TW)","District","Site (zh-TW address)","Type","Agency (zh-TW)","Contractor (zh-TW)","Approved period","Status"],

@@ -6,7 +6,7 @@ The service binds localhost only, needs no auth, and has **no write endpoints** 
 ## GET /api/health
 
 ```json
-{"status":"ok","service":"taiwan-public-works-map","version":"1.0.0"}
+{"status":"ok","service":"taiwan-public-works-map","version":"1.1.0"}
 ```
 
 ## GET /api/works
@@ -45,8 +45,8 @@ curl "http://127.0.0.1:8919/api/export.csv?status=ongoing" -o public-works.csv
 
 ## GET /api/sources
 
-資料來源目錄與 2026-12-25 實測結果：`integrated[]`（即時串接）、`link_only[]`（無法穩定免金鑰串接，誠實標示原因＋官方連結：工程會全民督工／政府電子採購網、臺北今日施工、臺中道路挖掘／交通維持、桃園道路挖掘、高雄道路挖掘）、`hotlines`（全民督工 0800-009-609、工程會總機、採購網客服、閒置通報、22 縣市 1999 與已查證外縣市號碼＋官網）、個資與寫入端點說明。
-Source catalog with 2026-12-25 live-test results: integrated vs link-only sources (with honest reasons and official links), hotlines including citizen oversight 0800-009-609 and all 22 county/city 1999 entries, privacy and write-endpoint notes.
+資料來源目錄與 2026-12-25 實測結果：`integrated[]`（即時串接）、`link_only[]`（無法穩定免金鑰串接，誠實標示原因＋官方連結：工程會公共工程概要查詢（`https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001`，可依標案名稱／執行機關查工程概要、施工地點與進度；限 100 萬元以上在建工程、機關月填報、無公開 API，條目含 `api_available:false` 與 `scope_zh/en`）、全民督工／政府電子採購網、臺北今日施工、臺中道路挖掘／交通維持、桃園道路挖掘、高雄道路挖掘）、`hotlines`（全民督工 0800-009-609、工程會總機、採購網客服、閒置通報、22 縣市 1999 與已查證外縣市號碼＋官網）、個資與寫入端點說明。
+Source catalog with 2026-12-25 live-test results: integrated vs link-only sources (with honest reasons and official links; including the PCC public-works summary search at `https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001` — tender-name / executing-agency search for summary, site and progress, NT$1 million+ in-construction projects only, monthly agency reporting, no public API, `api_available:false` with `scope_zh/en`), hotlines including citizen oversight 0800-009-609 and all 22 county/city 1999 entries, privacy and write-endpoint notes.
 
 ```bash
 curl http://127.0.0.1:8919/api/sources

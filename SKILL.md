@@ -1,6 +1,6 @@
 ---
 name: taiwan-public-works-map
-description: "台灣公共工程分布與施工狀態查詢：地址/工程名稱快速查詢、Leaflet GIS分布圖（OSM/NLSC）、推導施工狀態（施工中/未開工/已結束）、全民督工0800-009-609與22縣市1999陳情專線彙整；即時串接新北市道路挖掘開放資料，工程會與其他縣市來源實測後誠實標示官方連結。Taiwan public works map and construction status: address/project search, Leaflet GIS map, derived status, citizen-oversight and county 1999 hotlines; live NTPC road-excavation open data, other sources honestly link-only after live tests. 使用者要查某地址或工程名稱附近/名稱的公共工程施工狀態、公共工程分布、或全民督工/縣市陳情專線時。Use for public-works status near an address, project search, distribution map, or oversight/complaint hotlines."
+description: "台灣公共工程分布與施工狀態查詢：地址/工程名稱快速查詢、Leaflet GIS分布圖（OSM/NLSC）、推導施工狀態（施工中/未開工/已結束）、工程會公共工程概要查詢入口、全民督工0800-009-609與22縣市1999陳情專線彙整；即時串接新北市道路挖掘開放資料，工程會與其他縣市來源實測後誠實標示官方連結。Taiwan public works map and construction status: address/project search, Leaflet GIS map, derived status, PCC public-works summary entry, citizen-oversight and county 1999 hotlines; live NTPC road-excavation open data, other sources honestly link-only after live tests. 使用者要查某地址或工程名稱附近/名稱的公共工程施工狀態、公共工程分布、或全民督工/縣市陳情專線時。Use for public-works status near an address, project search, distribution map, or oversight/complaint hotlines."
 ---
 
 # 台灣公共工程分布與施工狀態查詢平台（taiwan-public-works-map）
@@ -9,7 +9,7 @@ description: "台灣公共工程分布與施工狀態查詢：地址/工程名�
 
 ## 用途與觸發時機 / Purpose & when to use
 
-地址或工程名稱快速查詢、各級公共工程分布 GIS 圖台、施工狀態、全民督工及各縣市陳情專線彙整。即時串接新北市政府道路挖掘資訊（免金鑰）；行政院公共工程委員會（全民督工、政府電子採購網）與臺北／臺中／桃園／高雄施工資料經 2026-12-25 實測無法穩定免金鑰串接，誠實標示原因並導向官方連結，不假造。
+地址或工程名稱快速查詢、各級公共工程分布 GIS 圖台、施工狀態、工程會公共工程概要查詢入口、全民督工及各縣市陳情專線彙整。公共工程概要查詢（https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001）可依標案名稱／執行機關查工程概要、施工地點與進度，限 100 萬元以上在建工程、機關月填報、無公開 API，僅官方連結導向（`/api/sources` 的 `pcc-public-works-summary` 條目），不代查。即時串接新北市政府道路挖掘資訊（免金鑰）；行政院公共工程委員會（全民督工、政府電子採購網）與臺北／臺中／桃園／高雄施工資料經 2026-12-25 實測無法穩定免金鑰串接，誠實標示原因並導向官方連結，不假造。
 
 觸發：使用者要查公共工程施工狀態、某地址／工程名稱的工程、工程分布地圖，或全民督工／1999 陳情專線時。Use for public-works status, address/project search, distribution, or hotlines.
 
@@ -55,6 +55,7 @@ curl "http://127.0.0.1:8919/api/export.csv?status=ongoing" -o public-works.csv
 
 ## 限制 / Limitations
 
+- 工程會公共工程概要查詢限 100 萬元以上在建工程、機關月填報、無公開 API；查無結果不代表無工程，進度以官方系統為準。
 - 即時串接僅新北市道路挖掘案件（核准施工案件，非全部公共工程列管進度）；其他縣市與工程會標案／列管資料為官方連結導向，查無結果不代表無工程。
 - 施工狀態為日期推導；已核准但未實際進場、展延未更新等情形無法由開放資料得知，現場狀態以主管機關公告為準。
 - 本平台無寫入端點，不代送通報／陳情；全民督工（0800-009-609、官方通報系統）或所在地 1999 由使用者本人確認送出。

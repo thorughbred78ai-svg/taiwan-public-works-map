@@ -8,7 +8,8 @@
 //     contractor company name, TWD97 coordinates, permit status.
 // Sources that could not be integrated as a stable no-key API are listed in
 // /api/sources with their tested status and an official link instead of
-// fabricated data (PCC tender search / citizen oversight, Taipei today
+// fabricated data (PCC public-works summary search / tender search /
+// citizen oversight, Taipei today
 // construction, Taichung traffic-maintenance & road excavation, Taoyuan and
 // Kaohsiung road excavation).
 //
@@ -250,7 +251,7 @@ fn fetch_ntpc() -> Result<Vec<Work>, String> {
             .into();
         let mut resp = agent
             .get(&url)
-            .header("User-Agent", "taiwan-public-works-map/1.0 (open data client)")
+            .header("User-Agent", "taiwan-public-works-map/1.1 (open data client)")
             .call()
             .map_err(|e| format!("upstream request failed: {e}"))?;
         let body = resp
@@ -505,6 +506,17 @@ fn sources() -> Value {
         }],
         "link_only": [
             {
+                "key": "pcc-public-works-summary",
+                "label_zh": "行政院公共工程委員會 公共工程概要查詢",
+                "label_en": "PCC public-works summary search",
+                "url": "https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001",
+                "api_available": false,
+                "scope_zh": "僅限 100 萬元以上在建工程，由執行機關按月填報",
+                "scope_en": "In-construction projects of NT$1 million or more only, reported monthly by the executing agency",
+                "tested_zh": "入口實測 200（公共工程雲端服務網）；可依標案名稱／執行機關查詢工程概要、施工地點與進度。僅限 100 萬元以上在建工程、機關按月填報；無公開 API，本平台僅官方連結導向，不串接、不代查、不儲存查詢結果",
+                "tested_en": "Entry tested 200 (PCC cloud service); search by tender name or executing agency for the project summary, construction site and progress. In-construction projects of NT$1 million or more only, reported monthly by agencies; no public API, so this platform only links to the official entry and does not integrate, query on your behalf, or store results"
+            },
+            {
                 "key": "pcc-citizen-oversight",
                 "label_zh": "行政院公共工程委員會 全民督工通報",
                 "label_en": "PCC citizen oversight reporting (Quanmin Dugong)",
@@ -720,7 +732,11 @@ mod tests {
     fn sources_mark_link_only_honestly() {
         let src = sources();
         assert_eq!(src["integrated"].as_array().unwrap().len(), 1);
-        assert!(src["link_only"].as_array().unwrap().len() >= 5);
+        assert!(src["link_only"].as_array().unwrap().len() >= 6);
         assert_eq!(src["hotlines"]["citizen_oversight"]["phone"], "0800-009-609");
+        let summary = src["link_only"].as_array().unwrap().iter()
+            .find(|x| x["key"] == "pcc-public-works-summary").unwrap();
+        assert_eq!(summary["url"], "https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001");
+        assert_eq!(summary["api_available"], false);
     }
 }
