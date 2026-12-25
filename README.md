@@ -1,0 +1,87 @@
+# 台灣公共工程分布與施工狀態查詢平台（taiwan-public-works-map）
+
+[繁體中文](#繁體中文) | [English](#english)
+
+## 繁體中文
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-public-works-map)](https://github.com/thorughbred78ai-svg/taiwan-public-works-map/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+
+![主畫面截圖 Screenshot](docs/screenshot.png)
+
+**一行啟動 / Quick start：** `git clone https://github.com/thorughbred78ai-svg/taiwan-public-works-map.git && cd taiwan-public-works-map && cargo run --release`，然後開啟 <http://127.0.0.1:8919>。預編譯 binary（Linux x86_64）見 [Releases](https://github.com/thorughbred78ai-svg/taiwan-public-works-map/releases)。
+
+創作者：HHHuang。授權：MIT（見 LICENSE）。**非官方平台，與行政院公共工程委員會及各地方政府無隸屬關係；查詢結果應經專業判斷後使用，不得作為行政處分或歸責認定之唯一依據。**
+
+Rust axum 單一服務（綁 `127.0.0.1:8919`，前端內嵌 binary；地圖 Leaflet CDN + OpenStreetMap／國土測繪中心 NLSC 圖磚，需網路），資料來源為行政院公共工程委員會與台灣各地方政府公開資訊平台，逐一實測後決定串接或連結導向：
+
+- **地址／工程名稱快速查詢**：關鍵字查工程名稱、施工地點（地址）、申請／主辦單位、施工廠商、行政區；行政區、案件類別（一般／民生／新建房屋／緊急／計畫）、施工狀態篩選；統計卡與清單（上限 300 筆並標明）、去識別 CSV 下載
+- **公共工程分布 GIS 圖台**：Leaflet，底圖 OSM／NLSC EMAP 切換，點位依狀態著色（施工中綠、未開工藍、已結束灰），popup 含工程名稱、地點、機關、廠商、核准期間、狀態
+- **施工狀態**：依核准起訖日期與今日（Asia/Taipei）推導施工中／未開工／已結束，介面與 API 明示為推導值、非官方進度百分比
+- **全民督工及各縣市陳情專線彙整**：全民督工通報專線 0800-009-609＋官方通報系統連結、工程會總機 02-8789-7500、政府電子採購網客服 0800-080-512、閒置公共設施通報 0800-085-854、22 縣市 1999（境內撥打；外縣市號碼僅列已查證者：臺北 02-27208889、新北 02-29603456、桃園 03-2189000、彰化 04-7531999，其餘導向縣市政府官網）
+- **雙語介面**：繁體中文／English 即時切換（類別、狀態、行政區英譯對照；工程名稱、地址、機關、廠商為專名，英文模式標示原文 zh-TW）
+- **個資處理**：來源聯絡人姓名、電話、手機欄位於解析時即捨棄，不儲存、不回傳、不進 CSV；僅保留機關與廠商公司名稱
+- **無寫入端點**：本平台不代送陳情或通報；通報請至全民督工官方系統或撥 1999，由使用者本人確認送出
+- **SDK 範例**：Python（stdlib）／JavaScript（fetch）／Rust（ureq），見 `examples/`；API 見 [docs/API.md](docs/API.md)，Agent 技能見 [SKILL.md](SKILL.md)，MCP 包裝見 [mcp/README.md](mcp/README.md)
+
+`systemd/` 內含 user socket（127.0.0.1:8919）+ service（閒置 600 秒自動停止、mimalloc 環境變數 `MIMALLOC_ARENA_EAGER_COMMIT=0`、`MIMALLOC_PURGE_DELAY=0`）。mimalloc 為 Cargo feature default，`cargo build --release --no-default-features` 可停用。直接執行 binary 亦可（`PORT` 環境變數改埠、`IDLE_TIMEOUT_SECS=0` 停用閒置停止）。
+
+## 資料來源實測（2026-12-25 建置時）
+
+| 來源 | 實測結果 | 處理 |
+|---|---|---|
+| 新北市政府道路挖掘資訊（data.ntpc.gov.tw，工務局） | JSON API 200，1,867 筆一次取得；工程名稱、施工地點、行政區、案件類別、核准起訖（民國年）、申請單位、施工廠商、TWD97 座標、案件狀態（全為已核發許可證）；推導施工中 409、未開工 94、已結束 1,364 | **即時串接**（快取 30 分鐘，OGDL-1.0，免金鑰） |
+| 工程會 全民督工通報（pcic.pcc.gov.tw） | 通報網頁 200；專線 0800-009-609 經工程會服務專線頁確認 | 專線彙整＋官方連結（不代送） |
+| 政府電子採購網（web.pcc.gov.tw/pis） | 首頁 200；標案查詢為網頁表單、無座標，未找到穩定免金鑰 API | 官方連結導向 |
+| 臺北市今日施工資訊／明日道路施工預約（data.taipei） | 資料集頁 200、詮釋資料 API 可查；resourceAquire 回空陣列 `[]` | 官方連結導向 |
+| 臺中市道路挖掘當日施工／交通維持計畫（opendata.taichung.gov.tw） | 資料集頁 200（含是否開工、經緯度欄位）；CKAN API 回 `NO_AUTH` | 官方連結導向 |
+| 桃園市道路挖掘資訊（opendata.tycg.gov.tw） | 資料集頁 200；CKAN API 路徑 404 | 官方連結導向 |
+| 高雄市道路挖掘資訊（data.gov.tw 收錄） | 欄位含施工地點、核准起訖、案件狀態、WGS84 經緯度；未實測到穩定免金鑰下載端點 | 官方連結導向 |
+| 22 縣市政府官網 | 21 個實測 200；嘉義縣官網自建置環境連線逾時（專線 1999 仍列，連結保留） | 1999 目錄 |
+
+## 限制（不假造）
+
+- 即時串接僅新北市道路挖掘核准案件，非全國各級公共工程列管進度；其他縣市與工程會資料為官方連結，查無結果不代表無工程。
+- 施工狀態為核准日期推導：已核准未進場、展延未即時更新等無法由開放資料得知；現場狀態以主管機關公告與工程告示牌為準。
+- 座標由 TWD97 TM2 轉換 WGS84，屬點位概略位置，非施工範圍界線。
+- 1999 於縣市交界以手機撥打可能接通鄰近縣市，請改撥已查證外縣市號碼或至官網查詢；緊急報案 110、救災救護 119。
+
+## English
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-public-works-map)](https://github.com/thorughbred78ai-svg/taiwan-public-works-map/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+
+**Quick start:** `git clone https://github.com/thorughbred78ai-svg/taiwan-public-works-map.git && cd taiwan-public-works-map && cargo run --release`, then open <http://127.0.0.1:8919>. Prebuilt Linux x86_64 binary: [Releases](https://github.com/thorughbred78ai-svg/taiwan-public-works-map/releases).
+
+Creator: HHHuang. License: MIT (see LICENSE). **Unofficial platform, not affiliated with the Public Construction Commission or any local government; results require professional judgement and must not be the sole basis for administrative action or liability findings.**
+
+A single Rust axum service (binds `127.0.0.1:8919`, front end embedded; Leaflet CDN map with OpenStreetMap / NLSC tiles, network required) over Public Construction Commission and local-government public information, each source live-tested before integration:
+
+- **Address / project search**: keyword over project name, site address, agency, contractor and district; district, case-type and status filters; statistics, list (capped at 300 rows, labelled) and de-identified CSV download
+- **GIS distribution map**: Leaflet with OSM / NLSC basemap switch; points coloured by status (ongoing green, not started blue, ended grey) with detail popups
+- **Construction status**: derived from approved start/end dates versus today (Asia/Taipei), explicitly labelled as derived, not an official progress percentage
+- **Citizen oversight & complaint hotlines**: PCC citizen-oversight 0800-009-609 with official reporting link, PCC switchboard, e-procurement support, idle-facilities hotline, and 1999 for all 22 counties/cities (out-of-county numbers only where verified; otherwise the official homepage)
+- **Bilingual UI**: zh-TW / English switch (types, statuses and districts translated; project names, addresses, agencies and contractors are proper nouns shown in original zh-TW)
+- **Privacy**: contact names and phone/mobile fields are discarded at parse time, never stored, returned or exported; only agency and company names are kept
+- **No write endpoints**: the platform never submits petitions or reports; use the official citizen-oversight system or 1999 and confirm submission yourself
+- **SDK examples**: Python (stdlib) / JavaScript (fetch) / Rust (ureq) in `examples/`; API in [docs/API.md](docs/API.md), agent skill in [SKILL.md](SKILL.md), MCP notes in [mcp/README.md](mcp/README.md)
+
+`systemd/` contains a user socket (127.0.0.1:8919) and service (600 s idle stop, mimalloc tuning env). mimalloc is a default Cargo feature; `--no-default-features` disables it. The binary also runs directly (`PORT`, `IDLE_TIMEOUT_SECS=0` to disable idle exit).
+
+## Source live tests (2026-12-25)
+
+| Source | Test result | Handling |
+|---|---|---|
+| New Taipei City road excavation (data.ntpc.gov.tw) | JSON API 200, 1,867 records in one page; name, site, district, type, approved ROC dates, agency, contractor, TWD97 coordinates, permit status; derived 409 ongoing / 94 future / 1,364 ended | **Live integrated** (30-min cache, OGDL-1.0, no key) |
+| PCC citizen oversight (pcic.pcc.gov.tw) | Reporting page 200; 0800-009-609 confirmed on PCC service page | Hotline directory + official link (no submission) |
+| Government e-Procurement (web.pcc.gov.tw/pis) | Homepage 200; tender search is a web form without coordinates; no stable no-key API found | Official link only |
+| Taipei today construction / tomorrow reservations (data.taipei) | Dataset page 200, metadata API responds; resourceAquire returned `[]` | Official link only |
+| Taichung road excavation / traffic maintenance | Dataset page 200; CKAN API returned `NO_AUTH` | Official link only |
+| Taoyuan road excavation | Dataset page 200; CKAN API path 404 | Official link only |
+| Kaohsiung road excavation (data.gov.tw) | Fields include site, dates, status, WGS84 lat/lng; no stable no-key download verified | Official link only |
+| 22 county/city homepages | 21 tested 200; Chiayi County timed out from the build environment (1999 still listed, link kept) | 1999 directory |
+
+## Limitations (no fabrication)
+
+- Live integration covers New Taipei City approved road-excavation cases only, not nationwide supervised-project progress; other sources are official links, and no result does not mean no works.
+- Status is date-derived; approved-but-not-started or unrecorded extensions cannot be known from open data. On-site status follows the competent authority and site notice board.
+- Coordinates are converted from TWD97 TM2 to WGS84 and are approximate points, not work-area boundaries.
+- Mobile 1999 calls near county borders may reach a neighbouring county; use a verified out-of-county number or the homepage. Emergency: 110 police, 119 fire/ambulance.

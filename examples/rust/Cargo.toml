@@ -1,0 +1,8 @@
+[package]
+name = "taiwan-public-works-map-example"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+ureq = { version = "3", features = ["rustls"] }
+serde_json = "1"

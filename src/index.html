@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣公共工程分布與施工狀態查詢平台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--muted:#5b6774;--line:#dde3ea;--accent:#0b6e4f;--warn:#b45309;--bad:#b91c1c;--blue:#1d4ed8}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#0e3b2e;color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header h1{font-size:20px;margin:0}header p{margin:4px 0 0;font-size:13px;opacity:.85;max-width:900px}
+.lang button{background:transparent;color:#fff;border:1px solid #ffffff88;border-radius:6px;padding:5px 12px;cursor:pointer}
+.lang button.on{background:#fff;color:#0e3b2e;font-weight:700}
+main{max-width:1280px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.controls label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+input,select{padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:14px;background:#fff;color:var(--ink)}
+input[type=search]{min-width:280px}
+button.act{background:var(--accent);color:#fff;border:0;border-radius:7px;padding:9px 16px;cursor:pointer;font-size:14px}
+button.ghost{background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:7px;padding:8px 14px;cursor:pointer;font-size:14px}
+.stats{display:flex;flex-wrap:wrap;gap:10px}
+.stat{flex:1;min-width:130px;background:#eef5f1;border-radius:8px;padding:10px 12px}
+.stat b{font-size:22px;display:block}.stat span{font-size:12px;color:var(--muted)}
+#map{height:520px;border-radius:8px;border:1px solid var(--line)}
+.legend{font-size:13px;color:var(--muted);margin-top:8px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 12px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600;white-space:nowrap}
+.scroll{overflow:auto;max-height:560px}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;color:#fff;white-space:nowrap}
+.b-ongoing{background:var(--accent)}.b-future{background:var(--blue)}.b-ended{background:#6b7280}.b-unknown{background:var(--warn)}
+.note{font-size:13px;color:var(--muted);line-height:1.6}
+a{color:var(--blue)}
+h2{font-size:17px;margin:2px 0 10px}h3{font-size:15px;margin:14px 0 8px}
+.hot{display:flex;flex-wrap:wrap;gap:10px}
+.hot .h{flex:1;min-width:220px;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.hot .h b{font-size:19px}
+.err{background:#fef2f2;border:1px solid #fecaca;color:var(--bad);border-radius:8px;padding:10px 12px;display:none;margin-bottom:12px}
+footer{color:var(--muted);font-size:12px;padding:8px 20px 28px;max-width:1280px;margin:0 auto;line-height:1.7}
+@media(max-width:720px){#map{height:380px}input[type=search]{min-width:200px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 data-i18n="title"></h1>
+    <p data-i18n="subtitle"></p>
+  </div>
+  <div class="lang">
+    <button id="btn-zh" class="on" onclick="setLang('zh')">繁體中文</button>
+    <button id="btn-en" onclick="setLang('en')">English</button>
+  </div>
+</header>
+<main>
+  <div class="err" id="err"></div>
+
+  <section class="card">
+    <div class="controls">
+      <label><span data-i18n="search"></span><input type="search" id="q" data-i18n-ph="searchPh"></label>
+      <label><span data-i18n="district"></span><select id="district"><option value="" data-i18n="allDistricts"></option></select></label>
+      <label><span data-i18n="type"></span><select id="type"><option value="" data-i18n="allTypes"></option></select></label>
+      <label><span data-i18n="status"></span><select id="status">
+        <option value="ongoing" data-i18n="ongoing"></option>
+        <option value="future" data-i18n="future"></option>
+        <option value="ended" data-i18n="ended"></option>
+        <option value="all" data-i18n="allStatus"></option>
+      </select></label>
+      <button class="act" onclick="load()" data-i18n="query"></button>
+      <button class="ghost" onclick="exportCsv()" data-i18n="csv"></button>
+    </div>
+    <p class="note" id="meta"></p>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="mapTitle"></h2>
+    <div id="map"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="listTitle"></h2>
+    <div class="scroll"><table><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
+    <p class="note" id="listNote"></p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="hotTitle"></h2>
+    <div class="hot" id="hotCards"></div>
+    <h3 data-i18n="countyTitle"></h3>
+    <p class="note" id="countyNote"></p>
+    <div class="scroll"><table><thead><tr id="countyHead"></tr></thead><tbody id="countyBody"></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="srcTitle"></h2>
+    <div id="sources"></div>
+    <p class="note" id="privacy"></p>
+    <p class="note" id="writeNote"></p>
+  </section>
+</main>
+<footer id="foot"></footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const I18N={
+zh:{title:"台灣公共工程分布與施工狀態查詢平台",subtitle:"地址或工程名稱快速查詢、各級公共工程分布 GIS 圖台、施工狀態；資料來源為行政院公共工程委員會與各地方政府公開資訊（實測可串接者即時介接，無法串接者誠實標示並導向官方連結）。非官方平台。",
+search:"地址／工程名稱／機關／廠商",searchPh:"例：中央路、污水下水道、水利局",district:"行政區",allDistricts:"全部行政區",type:"案件類別",allTypes:"全部類別",status:"施工狀態（推導）",
+ongoing:"施工中",future:"未開工",ended:"已結束",allStatus:"全部狀態",query:"查詢",csv:"下載 CSV",
+mapTitle:"公共工程分布圖（Leaflet，底圖 OpenStreetMap／NLSC 國土測繪中心）",listTitle:"工程清單",
+hotTitle:"全民督工與陳情專線彙整",countyTitle:"各縣市 1999 市民專線（22 縣市）",srcTitle:"資料來源與實測結果（2026-12-25）",
+integrated:"即時串接",linkOnly:"僅官方連結導向（未串接）",official:"官方連結",dataset:"資料集頁",
+cols:["工程名稱","行政區","施工地點","類別","申請／主辦單位","施工廠商","核准期間","狀態"],
+countyCols:["縣市","境內撥打","外縣市撥打（已查證）","縣市政府官網"],notVerified:"未查證，請至官網查詢",
+matched:"符合筆數",upstream:"上游總筆數",points:"地圖點位",withCoords:"有座標",today:"今日（台北）",
+statOngoing:"施工中（全部）",statFuture:"未開工（全部）",statEnded:"已結束（全部）",
+legend:"圖例：",osm:"OpenStreetMap",nlsc:"NLSC 電子地圖",
+listNote:"清單最多顯示 300 筆，完整結果請下載 CSV。施工狀態依核准起訖日期與今日比較推導，非官方進度百分比；現場狀態以主管機關公告為準。",
+foot:"創作者 Creator：HHHuang。授權 License：MIT。非官方平台，與行政院公共工程委員會及各地方政府無隸屬關係；查詢結果應經專業判斷後使用，不得作為行政處分或歸責認定之唯一依據。發現公共工程缺失，請撥全民督工專線 0800-009-609 或所在地 1999。地圖圖磚 © OpenStreetMap contributors／內政部國土測繪中心 NLSC。",
+loadErr:"資料載入失敗：",agency:"申請／主辦",contractor:"施工廠商",period:"核准期間",permit:"許可狀態"},
+en:{title:"Taiwan Public Works Map & Construction Status",subtitle:"Search by address or project name, GIS distribution map and construction status. Sources: Public Construction Commission and local-government open information (live-integrated where a tested API exists; otherwise honestly marked with an official link). Unofficial platform.",
+search:"Address / project / agency / contractor",searchPh:"e.g. sewer, water bureau, road name in zh-TW",district:"District",allDistricts:"All districts",type:"Case type",allTypes:"All types",status:"Construction status (derived)",
+ongoing:"Ongoing",future:"Not started",ended:"Ended",allStatus:"All statuses",query:"Search",csv:"Download CSV",
+mapTitle:"Public works distribution map (Leaflet; OpenStreetMap / NLSC basemaps)",listTitle:"Project list",
+hotTitle:"Citizen oversight & complaint hotlines",countyTitle:"County/city 1999 citizen hotlines (22)",srcTitle:"Data sources & live test results (2026-12-25)",
+integrated:"Live integrated",linkOnly:"Official link only (not integrated)",official:"Official link",dataset:"Dataset page",
+cols:["Project name (zh-TW)","District","Site (zh-TW address)","Type","Agency (zh-TW)","Contractor (zh-TW)","Approved period","Status"],
+countyCols:["County / city","Dial inside","Dial from elsewhere (verified)","Official homepage"],notVerified:"Not verified; see homepage",
+matched:"Matched",upstream:"Upstream total",points:"Map points",withCoords:"With coordinates",today:"Today (Taipei)",
+statOngoing:"Ongoing (all)",statFuture:"Not started (all)",statEnded:"Ended (all)",
+legend:"Legend: ",osm:"OpenStreetMap",nlsc:"NLSC e-Map",
+listNote:"At most 300 rows are listed; download the CSV for the full result. Status is derived from approved start/end dates versus today, not an official progress percentage; on-site status follows the competent authority. Project names, addresses, agency and contractor names are proper nouns shown in original zh-TW.",
+foot:"Creator: HHHuang. License: MIT. Unofficial platform, not affiliated with the Public Construction Commission or any local government; results require professional judgement and must not be the sole basis for administrative action or liability findings. To report a public-works defect call the citizen-oversight hotline 0800-009-609 or local 1999. Map tiles © OpenStreetMap contributors / NLSC, Ministry of the Interior.",
+loadErr:"Failed to load data: ",agency:"Agency",contractor:"Contractor",period:"Approved period",permit:"Permit status"}
+};
+const TYPE_EN={"一般":"General","民生":"Utility","新建房屋":"New building","緊急":"Emergency","計畫":"Planned"};
+const DISTRICT_EN={"板橋區":"Banqiao","三重區":"Sanchong","中和區":"Zhonghe","永和區":"Yonghe","新莊區":"Xinzhuang","新店區":"Xindian","土城區":"Tucheng","蘆洲區":"Luzhou","樹林區":"Shulin","汐止區":"Xizhi","鶯歌區":"Yingge","三峽區":"Sanxia","淡水區":"Tamsui","瑞芳區":"Ruifang","五股區":"Wugu","泰山區":"Taishan","林口區":"Linkou","深坑區":"Shenkeng","石碇區":"Shiding","坪林區":"Pinglin","三芝區":"Sanzhi","石門區":"Shimen","八里區":"Bali","平溪區":"Pingxi","雙溪區":"Shuangxi","貢寮區":"Gongliao","金山區":"Jinshan","萬里區":"Wanli","烏來區":"Wulai"};
+let lang="zh", lastData=null, sourcesData=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function t(){return I18N[lang]}
+function statusLabel(s){return t()[s]||s}
+function typeLabel(s){return lang==="en"?(TYPE_EN[s]||s):s}
+function districtLabel(s){return lang==="en"?(DISTRICT_EN[s]||s):s}
+
+const map=L.map("map").setView([25.02,121.48],11);
+const osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors",maxZoom:19});
+const nlsc=L.tileLayer("https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}",{attribution:"NLSC",maxZoom:19});
+osm.addTo(map);
+let layerCtl=L.control.layers({"OpenStreetMap":osm,"NLSC":nlsc}).addTo(map);
+let markers=L.layerGroup().addTo(map);
+const COLORS={ongoing:"#0b6e4f",future:"#1d4ed8",ended:"#6b7280",unknown:"#b45309"};
+
+function setLang(l){
+  lang=l;document.documentElement.lang=l==="zh"?"zh-TW":"en";
+  $("btn-zh").classList.toggle("on",l==="zh");$("btn-en").classList.toggle("on",l==="en");
+  document.title=t().title;
+  document.querySelectorAll("[data-i18n]").forEach(el=>{el.textContent=t()[el.dataset.i18n]||""});
+  document.querySelectorAll("[data-i18n-ph]").forEach(el=>{el.placeholder=t()[el.dataset.i18nPh]||""});
+  $("foot").textContent=t().foot;
+  $("legend").innerHTML=t().legend+["ongoing","future","ended"].map(s=>`<span class="dot" style="background:${COLORS[s]}"></span>${statusLabel(s)}`).join("");
+  $("btn-zh").textContent=l==="zh"?"繁體中文":"Chinese (zh-TW)";
+  if(lastData){fillFilters(lastData);render(lastData);}
+  if(sourcesData)renderSources(sourcesData);
+}
+function params(){
+  const p=new URLSearchParams();
+  if($("q").value.trim())p.set("q",$("q").value.trim());
+  if($("district").value)p.set("district",$("district").value);
+  if($("type").value)p.set("type",$("type").value);
+  p.set("status",$("status").value);
+  return p;
+}
+async function load(){
+  $("err").style.display="none";
+  try{
+    const r=await fetch("/api/works?"+params());
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.error||r.status);
+    lastData=d;fillFilters(d);render(d);
+  }catch(e){$("err").textContent=t().loadErr+e.message;$("err").style.display="block"}
+}
+function fillFilters(d){
+  const dists=(d.stats_all.districts_all||d.stats_all.top_districts).map(x=>x.district);
+  const curD=$("district").value,curT=$("type").value;
+  // district options come from top_districts of all records; keep current selection
+  const allD=[...new Set([...dists,curD].filter(Boolean))];
+  $("district").innerHTML=`<option value="">${esc(t().allDistricts)}</option>`+allD.map(x=>`<option value="${esc(x)}">${esc(districtLabel(x))}</option>`).join("");
+  $("district").value=curD;
+  const types=Object.keys(d.stats_all.by_type);
+  $("type").innerHTML=`<option value="">${esc(t().allTypes)}</option>`+types.map(x=>`<option value="${esc(x)}">${esc(typeLabel(x))}</option>`).join("");
+  $("type").value=curT;
+}
+function render(d){
+  $("meta").textContent=`${lang==="zh"?d.source_label_zh:d.source_label_en} · ${t().today}: ${d.today_taipei} · ${lang==="zh"?d.status_note_zh:d.status_note_en}`;
+  const bs=d.stats_all.by_status;
+  $("stats").innerHTML=[
+    [d.matched,t().matched],[d.total_upstream,t().upstream],[d.map_points,t().points],
+    [bs.ongoing||0,t().statOngoing],[bs.future||0,t().statFuture],[bs.ended||0,t().statEnded]
+  ].map(([v,k])=>`<div class="stat"><b>${v}</b><span>${esc(k)}</span></div>`).join("");
+  markers.clearLayers();
+  const pts=[];
+  for(const w of d.points){
+    const m=L.circleMarker([w.lat,w.lng],{radius:6,color:COLORS[w.status]||COLORS.unknown,weight:2,fillOpacity:.55});
+    m.bindPopup(`<b>${esc(w.name)}</b><br>${esc(w.address)}<br>${esc(t().agency)}: ${esc(w.agency)}<br>${esc(t().contractor)}: ${esc(w.contractor)}<br>${esc(t().period)}: ${esc(w.start)} ~ ${esc(w.end)}<br>${esc(statusLabel(w.status))} · ${esc(typeLabel(w.case_type))}`);
+    m.addTo(markers);pts.push([w.lat,w.lng]);
+  }
+  if(pts.length)map.fitBounds(pts,{padding:[24,24],maxZoom:14});
+  $("thead").innerHTML=t().cols.map(c=>`<th>${esc(c)}</th>`).join("");
+  $("tbody").innerHTML=d.works.map(w=>`<tr><td>${esc(w.name)}</td><td>${esc(districtLabel(w.district))}</td><td>${esc(w.address)}</td><td>${esc(typeLabel(w.case_type))}</td><td>${esc(w.agency)}</td><td>${esc(w.contractor)}</td><td>${esc(w.start)} ~ ${esc(w.end)}</td><td><span class="badge b-${esc(w.status)}">${esc(statusLabel(w.status))}</span></td></tr>`).join("");
+  $("listNote").textContent=t().listNote;
+}
+function exportCsv(){window.location="/api/export.csv?"+params()}
+async function loadSources(){
+  try{const r=await fetch("/api/sources");sourcesData=await r.json();renderSources(sourcesData)}catch(e){}
+}
+function renderSources(d){
+  const h=d.hotlines;
+  const cards=[h.citizen_oversight,h.pcc_main,h.eprocurement,h.idle_works];
+  $("hotCards").innerHTML=cards.map(c=>`<div class="h"><div>${esc(lang==="zh"?c.label_zh:c.label_en)}</div><b><a href="tel:${esc(c.phone.replace(/-/g,""))}">${esc(c.phone)}</a></b><br><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(t().official)}</a></div>`).join("");
+  $("countyNote").textContent=lang==="zh"?h.county_1999_note_zh:h.county_1999_note_en;
+  $("countyHead").innerHTML=t().countyCols.map(c=>`<th>${esc(c)}</th>`).join("");
+  $("countyBody").innerHTML=h.counties.map(c=>`<tr><td>${esc(lang==="zh"?c.county_zh:c.county_en)}</td><td><a href="tel:1999">1999</a></td><td>${c.hotline_out_of_county?`<a href="tel:${esc(c.hotline_out_of_county.replace(/-/g,""))}">${esc(c.hotline_out_of_county)}</a>`:esc(t().notVerified)}</td><td><a href="${esc(c.homepage)}" target="_blank" rel="noopener">${esc(c.homepage.replace("https://",""))}</a></td></tr>`).join("");
+  const item=(x,tag)=>`<h3>${esc(lang==="zh"?x.label_zh:x.label_en)} <span class="badge ${tag==="integrated"?"b-ongoing":"b-unknown"}">${esc(tag==="integrated"?t().integrated:t().linkOnly)}</span></h3>
+    <p class="note">${esc(lang==="zh"?x.tested_zh:x.tested_en)}<br><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(tag==="integrated"?t().dataset:t().official)}: ${esc(x.url)}</a>${x.phone?` · <a href="tel:${esc(x.phone.replace(/-/g,""))}">${esc(x.phone)}</a>`:""}</p>`;
+  $("sources").innerHTML=d.integrated.map(x=>item(x,"integrated")).join("")+d.link_only.map(x=>item(x,"link")).join("");
+  $("privacy").textContent=lang==="zh"?d.privacy_zh:d.privacy_en;
+  $("writeNote").textContent=lang==="zh"?d.write_endpoints_zh:d.write_endpoints_en;
+}
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter")load()});
+setLang("zh");load();loadSources();
+</script>
+</body>
+</html>
