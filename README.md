@@ -1,3 +1,19 @@
+# Taiwan Public Works Map — What is being built near you?
+
+> **Pain point:** Residents cannot track nearby construction status. This Leaflet GIS maps public works with derived status and citizen-oversight hotlines.
+
+[English](#english) | [繁體中文](#zh-tw)
+
+**One-line install:** `git clone https://github.com/thorughbred78ai-svg/taiwan-public-works-map && cd taiwan-public-works-map && cargo run --release → http://127.0.0.1:8919`
+
+![screenshot](docs/screenshot.png)
+
+**Ecosystem:** [Taiwan GIS AI](https://github.com/thorughbred78ai-svg/taiwan-gis-ai) · [Gov Data MCP](https://github.com/thorughbred78ai-svg/taiwan-gov-data-mcp) · [Showcase](https://thorughbred78ai-svg.github.io/)
+
+---
+
+<a id="zh-tw"></a>
+
 # 台灣公共工程分布與施工狀態查詢平台（taiwan-public-works-map）
 
 [繁體中文](#繁體中文) | [English](#english)
