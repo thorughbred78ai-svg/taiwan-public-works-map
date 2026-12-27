@@ -1,6 +1,6 @@
 ---
 name: taiwan-public-works-map
-description: "台灣公共工程分布與施工狀態查詢：地址/工程名稱快速查詢、MapLibre GL JS GIS分布圖（OSM/NLSC）、推導施工狀態（施工中/未開工/已結束）、工程會公共工程概要查詢入口、全民督工0800-009-609與22縣市1999陳情專線彙整；即時串接新北市道路挖掘開放資料，工程會與其他縣市來源實測後誠實標示官方連結。Taiwan public works map and construction status: address/project search, MapLibre GL JS GIS map, derived status, PCC public-works summary entry, citizen-oversight and county 1999 hotlines; live NTPC road-excavation open data, other sources honestly link-only after live tests. 使用者要查某地址或工程名稱附近/名稱的公共工程施工狀態、公共工程分布、或全民督工/縣市陳情專線時。Use for public-works status near an address, project search, distribution map, or oversight/complaint hotlines."
+description: "台灣公共工程分布與施工狀態查詢：地址/工程名稱快速查詢、MapLibre GL JS GIS分布圖（OSM/NLSC）、推導施工狀態（施工中/未開工/已結束）、OGC API Features+WFS 2.0+WMS 1.3.0 四個狀態collections、工程會公共工程概要查詢入口、全民督工0800-009-609與22縣市1999陳情專線彙整；即時串接新北市道路挖掘開放資料，工程會與其他縣市來源實測後誠實標示官方連結。Taiwan public works map and construction status: address/project search, MapLibre GL JS GIS map, derived status, OGC API Features + WFS 2.0 + WMS 1.3.0 status collections, PCC public-works summary entry, citizen-oversight and county 1999 hotlines; live NTPC road-excavation open data, other sources honestly link-only after live tests. 使用者要查某地址或工程名稱附近/名稱的公共工程施工狀態、公共工程分布、或全民督工/縣市陳情專線時。Use for public-works status near an address, project search, distribution map, or oversight/complaint hotlines."
 ---
 
 # 台灣公共工程分布與施工狀態查詢平台（taiwan-public-works-map）
@@ -38,6 +38,10 @@ curl http://127.0.0.1:8919/api/health   # 先確認服務已啟動
 | GET | `/api/works` | 工程查詢（名稱/地址/機關/廠商、行政區、類別、推導狀態） | query q?,district?,type?,status?=ongoing\|future\|ended\|all,refresh?=1 | JSON {matched,total_upstream,stats,works,points} |
 | GET | `/api/export.csv` | 去識別 CSV 下載 | query 同 /api/works | CSV |
 | GET | `/api/sources` | 資料來源實測目錄＋全民督工/22 縣市 1999 專線 | - | JSON {integrated,link_only,hotlines} |
+| GET | `/ogc` `/ogc/conformance` `/ogc/collections` `/ogc/collections/{id}` | OGC API - Features landing/conformance/collections（全部/施工中/未開工/已結束） | - | JSON |
+| GET | `/ogc/collections/{id}/items` `/ogc/collections/{id}/items/{fid}` | GeoJSON features | query limit?=100(≤1000),offset?,bbox?=minLon,minLat,maxLon,maxLat,q?,district?,type? | GeoJSON FeatureCollection {numberMatched,numberReturned,links} |
+| GET | `/wfs` | WFS 2.0 GetCapabilities/DescribeFeatureType/GetFeature | service=WFS,request,typeNames?=publicworks:{id},count?,startIndex?,bbox?,outputFormat? | XML/GML 或 GeoJSON |
+| GET | `/wms` | WMS 1.3.0 GetCapabilities/GetMap/GetFeatureInfo（SVG/BMP 點位、依狀態著色） | service=WMS,request,layers?,bbox,width?,height?,format?,crs?=CRS:84\|EPSG:4326,i?/j? | XML/SVG/BMP/GeoJSON |
 
 ## curl 範例 / Examples
 
@@ -47,6 +51,10 @@ curl "http://127.0.0.1:8919/api/works?status=ongoing&q=污水"
 curl "http://127.0.0.1:8919/api/works?district=板橋區&status=all"
 curl http://127.0.0.1:8919/api/sources
 curl "http://127.0.0.1:8919/api/export.csv?status=ongoing" -o public-works.csv
+curl http://127.0.0.1:8919/ogc/collections
+curl "http://127.0.0.1:8919/ogc/collections/ntpc-road-excavation-ongoing/items?limit=5&bbox=121.40,24.94,121.48,25.00"
+curl "http://127.0.0.1:8919/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=publicworks:ntpc-road-excavation-ongoing&count=5&outputFormat=application/geo+json"
+curl "http://127.0.0.1:8919/wms?service=WMS&version=1.3.0&request=GetCapabilities"
 ```
 
 ## 輸入輸出 / Input & output notes
@@ -57,6 +65,7 @@ curl "http://127.0.0.1:8919/api/export.csv?status=ongoing" -o public-works.csv
 
 - 工程會公共工程概要查詢限 100 萬元以上在建工程、機關月填報、無公開 API；查無結果不代表無工程，進度以官方系統為準。
 - 即時串接僅新北市道路挖掘案件（核准施工案件，非全部公共工程列管進度）；其他縣市與工程會標案／列管資料為官方連結導向，查無結果不代表無工程。
+- OGC/WFS/WMS 僅四個新北狀態 collections（`ntpc-road-excavation` 全部含 unknown、-ongoing 施工中、-future 未開工、-ended 已結束）；上游失敗回 502 不回空圖層。WMS GetMap 僅 SVG/BMP、CRS84/EPSG:4326（1.3.0 EPSG:4326 bbox 為 lat,lon 軸序）。
 - 施工狀態為日期推導；已核准但未實際進場、展延未更新等情形無法由開放資料得知，現場狀態以主管機關公告為準。
 - 本平台無寫入端點，不代送通報／陳情；全民督工（0800-009-609、官方通報系統）或所在地 1999 由使用者本人確認送出。
 - 非官方平台；結果應經專業判斷，不得作為行政處分或歸責認定之唯一依據。

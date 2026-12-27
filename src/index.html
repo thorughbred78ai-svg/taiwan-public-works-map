@@ -105,6 +105,18 @@ footer{color:var(--muted);font-size:12px;padding:8px 20px 28px;max-width:1280px;
   </section>
 
   <section class="card">
+    <h2 data-i18n="ogcTitle"></h2>
+    <p class="note" data-i18n="ogcDesc"></p>
+    <p class="note">
+      <a href="/ogc" target="_blank" rel="noopener">OGC API - Features</a> ·
+      <a href="/ogc/collections" target="_blank" rel="noopener">/ogc/collections</a> ·
+      <a href="/ogc/collections/ntpc-road-excavation-ongoing/items?limit=5" target="_blank" rel="noopener">items (GeoJSON)</a> ·
+      <a href="/wfs?service=WFS&amp;version=2.0.0&amp;request=GetCapabilities" target="_blank" rel="noopener">WFS 2.0 GetCapabilities</a> ·
+      <a href="/wms?service=WMS&amp;version=1.3.0&amp;request=GetCapabilities" target="_blank" rel="noopener">WMS 1.3.0 GetCapabilities</a>
+    </p>
+  </section>
+
+  <section class="card">
     <h2 data-i18n="srcTitle"></h2>
     <div id="sources"></div>
     <p class="note" id="privacy"></p>
@@ -829,7 +841,7 @@ search:"地址／工程名稱／機關／廠商",searchPh:"例：中央路、污
 ongoing:"施工中",future:"未開工",ended:"已結束",allStatus:"全部狀態",query:"查詢",csv:"下載 CSV",
 mapTitle:"公共工程分布圖（MapLibre GL JS，底圖 OpenStreetMap／NLSC 國土測繪中心）",listTitle:"工程清單",
 pccTitle:"工程會公共工程概要查詢（官方入口）",pccDesc:"可依標案名稱或執行機關，至行政院公共工程委員會「公共工程雲端服務網」查詢工程概要、施工地點與進度。",pccBtn:"前往工程會公共工程概要查詢 ↗",pccLimit:"範圍與限制：僅限 100 萬元以上在建工程，由執行機關按月填報，資料即時性以官方系統為準；該系統無公開 API，本平台僅提供官方連結導向，不串接、不代查、不儲存查詢結果，查無結果不代表無工程。",
-hotTitle:"全民督工與陳情專線彙整",countyTitle:"各縣市 1999 市民專線（22 縣市）",srcTitle:"資料來源與實測結果（2026-12-25）",
+hotTitle:"全民督工與陳情專線彙整",countyTitle:"各縣市 1999 市民專線（22 縣市）",srcTitle:"資料來源與實測結果（2026-12-25）",ogcTitle:"OGC 標準介面（QGIS／GIS 軟體串接）",ogcDesc:"新北市道路挖掘以 OGC API - Features、WFS 2.0、WMS 1.3.0 發布四個 collections／圖層：全部、施工中、未開工、已結束（狀態依核准日期推導，非官方進度）。QGIS 可用 WFS/WMS 連線或 OGC API - Features 連線指向本服務位址。查無資料不代表無工程；上游失敗回 502，不回空圖層假裝無工程。",
 integrated:"即時串接",linkOnly:"僅官方連結導向（未串接）",official:"官方連結",dataset:"資料集頁",
 cols:["工程名稱","行政區","施工地點","類別","申請／主辦單位","施工廠商","核准期間","狀態"],
 countyCols:["縣市","境內撥打","外縣市撥打（已查證）","縣市政府官網"],notVerified:"未查證，請至官網查詢",
@@ -844,7 +856,7 @@ search:"Address / project / agency / contractor",searchPh:"e.g. sewer, water bur
 ongoing:"Ongoing",future:"Not started",ended:"Ended",allStatus:"All statuses",query:"Search",csv:"Download CSV",
 mapTitle:"Public works distribution map (MapLibre GL JS; OpenStreetMap / NLSC basemaps)",listTitle:"Project list",
 pccTitle:"PCC public-works summary search (official entry)",pccDesc:"Search by tender name or executing agency on the Public Construction Commission cloud service for a project summary, construction site and progress.",pccBtn:"Open the PCC public-works summary search \u2197",pccLimit:"Scope and limits: in-construction projects of NT$1 million or more only, reported monthly by the executing agency; timeliness follows the official system. No public API is available, so this platform only links to the official entry and does not integrate, query on your behalf, or store results. No result does not mean no works exist.",
-hotTitle:"Citizen oversight & complaint hotlines",countyTitle:"County/city 1999 citizen hotlines (22)",srcTitle:"Data sources & live test results (2026-12-25)",
+hotTitle:"Citizen oversight & complaint hotlines",countyTitle:"County/city 1999 citizen hotlines (22)",srcTitle:"Data sources & live test results (2026-12-25)",ogcTitle:"OGC standard interfaces (QGIS / GIS clients)",ogcDesc:"New Taipei City road excavation works are published as four collections/layers (all / ongoing / not started / ended; status derived from approved dates, not official progress) via OGC API - Features, WFS 2.0 and WMS 1.3.0. Point a QGIS WFS/WMS or OGC API - Features connection at this service. No feature never means no works exist; upstream failure returns 502 instead of a faked empty layer.",
 integrated:"Live integrated",linkOnly:"Official link only (not integrated)",official:"Official link",dataset:"Dataset page",
 cols:["Project name (zh-TW)","District","Site (zh-TW address)","Type","Agency (zh-TW)","Contractor (zh-TW)","Approved period","Status"],
 countyCols:["County / city","Dial inside","Dial from elsewhere (verified)","Official homepage"],notVerified:"Not verified; see homepage",

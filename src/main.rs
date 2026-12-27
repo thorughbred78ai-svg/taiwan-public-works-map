@@ -21,6 +21,10 @@
 // approved start/end dates versus today (Asia/Taipei); it is not an official
 // progress percentage and is labelled as derived in the UI and API.
 //
+// v1.3.0: OGC API - Features (/ogc), WFS 2.0 (/wfs) and WMS 1.3.0 (/wms)
+// over four collections split by derived status (all / ongoing / future /
+// ended); see the OGC section below.
+//
 // This is an unofficial platform, not affiliated with the Public Construction
 // Commission or any local government. Results are for reference and must not
 // be the sole basis for administrative decisions. To report a defect, use
@@ -200,7 +204,10 @@ fn parse_ntpc(v: &Value, today: i64) -> Option<Work> {
     let x: f64 = s(v, "twd97x").parse().unwrap_or(0.0);
     let y: f64 = s(v, "twd97y").parse().unwrap_or(0.0);
     let (lat, lng) = match twd97_to_wgs84(x, y) {
-        Some((la, ln)) => (Some((la * 1e6).round() / 1e6), Some((ln * 1e6).round() / 1e6)),
+        Some((la, ln)) => (
+            Some((la * 1e6).round() / 1e6),
+            Some((ln * 1e6).round() / 1e6),
+        ),
         None => (None, None),
     };
     Some(Work {
@@ -251,7 +258,14 @@ fn fetch_ntpc() -> Result<Vec<Work>, String> {
             .into();
         let mut resp = agent
             .get(&url)
-            .header("User-Agent", "taiwan-public-works-map/1.1 (open data client)")
+            .header(
+                "User-Agent",
+                concat!(
+                    "taiwan-public-works-map/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (open data client)"
+                ),
+            )
             .call()
             .map_err(|e| format!("upstream request failed: {e}"))?;
         let body = resp
@@ -305,7 +319,10 @@ fn filter_works(works: &[Work], query: &WorksQuery) -> Vec<Work> {
     let q = query.q.clone().unwrap_or_default().trim().to_lowercase();
     let district = query.district.clone().unwrap_or_default();
     let case_type = query.case_type.clone().unwrap_or_default();
-    let status = query.status.clone().unwrap_or_else(|| "ongoing".to_string());
+    let status = query
+        .status
+        .clone()
+        .unwrap_or_else(|| "ongoing".to_string());
     works
         .iter()
         .filter(|w| {
@@ -448,6 +465,715 @@ async fn export_csv(
     }
 }
 
+// ---- v1.3.0 OGC API - Features / WFS 2.0 / WMS 1.3.0 ----
+//
+// Four collections over the live NTPC road-excavation data, split by the
+// derived construction status (approved dates vs today, Asia/Taipei):
+// all / ongoing / future (not started) / ended. The "all" collection also
+// holds any record whose status could not be derived ("unknown"); such
+// records appear in no status collection. Absence of a feature never
+// means no works exist: coverage is NTPC approved road-excavation cases
+// only, and upstream failure returns 502 instead of an empty collection.
+// Personal fields are already discarded at parse time (see parse_ntpc),
+// so OGC/WFS/WMS outputs carry company/agency names only.
+// Pattern follows taiwan-water-hub / taiwan-gis-ai OGC implementations.
+
+/// (collection id, derived status filter, title zh-TW, title en)
+const COLLECTIONS: &[(&str, &str, &str, &str)] = &[
+    (
+        "ntpc-road-excavation",
+        "all",
+        "新北市道路挖掘（全部）",
+        "New Taipei City road excavation works (all)",
+    ),
+    (
+        "ntpc-road-excavation-ongoing",
+        "ongoing",
+        "新北市道路挖掘（施工中）",
+        "New Taipei City road excavation works (ongoing)",
+    ),
+    (
+        "ntpc-road-excavation-future",
+        "future",
+        "新北市道路挖掘（未開工）",
+        "New Taipei City road excavation works (not started)",
+    ),
+    (
+        "ntpc-road-excavation-ended",
+        "ended",
+        "新北市道路挖掘（已結束）",
+        "New Taipei City road excavation works (ended)",
+    ),
+];
+/// Fallback extent (minLon, minLat, maxLon, maxLat) for New Taipei City,
+/// used only when a collection has no coordinates to derive one from.
+const NTPC_BBOX: (f64, f64, f64, f64) = (121.28, 24.67, 122.01, 25.30);
+const OGC_NS: &str = "https://github.com/thorughbred78ai-svg/taiwan-public-works-map";
+
+fn collection_status(id: &str) -> Option<&'static str> {
+    COLLECTIONS.iter().find(|c| c.0 == id).map(|c| c.1)
+}
+
+fn collection_title(id: &str) -> (&'static str, &'static str) {
+    COLLECTIONS
+        .iter()
+        .find(|c| c.0 == id)
+        .map(|c| (c.2, c.3))
+        .unwrap_or(("", ""))
+}
+
+fn collection_works(works: &[Work], id: &str) -> Vec<Work> {
+    let status = collection_status(id).unwrap_or("all");
+    works
+        .iter()
+        .filter(|w| status == "all" || w.status == status)
+        .cloned()
+        .collect()
+}
+
+fn bbox_of(works: &[Work]) -> (f64, f64, f64, f64) {
+    let mut bb: Option<(f64, f64, f64, f64)> = None;
+    for w in works {
+        if let (Some(lat), Some(lng)) = (w.lat, w.lng) {
+            bb = Some(match bb {
+                None => (lng, lat, lng, lat),
+                Some((a, b, c, d)) => (a.min(lng), b.min(lat), c.max(lng), d.max(lat)),
+            });
+        }
+    }
+    bb.unwrap_or(NTPC_BBOX)
+}
+
+fn collection_json(id: &str, works: &[Work]) -> Value {
+    let (zh, en) = collection_title(id);
+    let (minx, miny, maxx, maxy) = bbox_of(works);
+    json!({"id": id, "title": format!("{en} / {zh}"), "itemType": "feature",
+        "description": "NTPC approved road-excavation cases; status derived from approved start/end dates vs today (Asia/Taipei), not an official progress percentage. No feature here never means no works exist. / 新北市道路挖掘核准案件；施工狀態依核准起訖日期推導，非官方進度百分比；查無資料不代表無工程。",
+        "crs": ["http://www.opengis.net/def/crs/OGC/1.3/CRS84"],
+        "extent": {"spatial": {"bbox": [[minx, miny, maxx, maxy]],
+            "crs": "http://www.opengis.net/def/crs/OGC/1.3/CRS84"}},
+        "numberMatched": works.len(),
+        "links": [
+            {"href": format!("/ogc/collections/{id}/items"), "rel": "items",
+             "type": "application/geo+json", "title": "Features"},
+            {"href": format!("/ogc/collections/{id}"), "rel": "self",
+             "type": "application/json"},
+            {"href": format!("/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=publicworks:{id}&outputFormat=application/geo+json"),
+             "rel": "alternate", "type": "application/geo+json", "title": "WFS 2.0 GetFeature"},
+            {"href": format!("/wms?service=WMS&version=1.3.0&request=GetCapabilities"),
+             "rel": "alternate", "type": "application/xml", "title": "WMS 1.3.0 GetCapabilities"}]})
+}
+
+fn parse_bbox(s: &str) -> Option<(f64, f64, f64, f64)> {
+    let v: Vec<f64> = s
+        .split(',')
+        .map(|x| x.trim().parse::<f64>())
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if v.len() >= 4 && v[0] < v[2] && v[1] < v[3] {
+        Some((v[0], v[1], v[2], v[3]))
+    } else {
+        None
+    }
+}
+
+fn in_bbox(w: &Work, bb: Option<(f64, f64, f64, f64)>) -> bool {
+    match bb {
+        None => true,
+        Some((minx, miny, maxx, maxy)) => match (w.lng, w.lat) {
+            (Some(lng), Some(lat)) => lng >= minx && lng <= maxx && lat >= miny && lat <= maxy,
+            _ => false,
+        },
+    }
+}
+
+fn feature_geojson(w: &Work) -> Value {
+    let geometry = match (w.lng, w.lat) {
+        (Some(lng), Some(lat)) => json!({"type": "Point", "coordinates": [lng, lat]}),
+        _ => Value::Null,
+    };
+    json!({"type": "Feature", "id": w.id, "geometry": geometry,
+           "properties": serde_json::to_value(w).unwrap_or_else(|_| json!({}))})
+}
+
+#[derive(Deserialize, Default)]
+struct OgcQ {
+    limit: Option<usize>,
+    offset: Option<usize>,
+    bbox: Option<String>,
+    q: Option<String>,
+    district: Option<String>,
+    #[serde(rename = "type")]
+    case_type: Option<String>,
+}
+
+/// Keyword / district / case-type / bbox filter shared by OGC items and
+/// WFS GetFeature. A bbox excludes records without coordinates.
+fn ogc_filter(works: Vec<Work>, q: &OgcQ) -> Result<Vec<Work>, String> {
+    let bb = match q.bbox.as_deref() {
+        None => None,
+        Some(s) => Some(
+            parse_bbox(s)
+                .ok_or_else(|| "invalid bbox; expected minLon,minLat,maxLon,maxLat".to_string())?,
+        ),
+    };
+    let kw = q.q.clone().unwrap_or_default().trim().to_lowercase();
+    let district = q.district.clone().unwrap_or_default();
+    let case_type = q.case_type.clone().unwrap_or_default();
+    Ok(works
+        .into_iter()
+        .filter(|w| {
+            in_bbox(w, bb)
+                && (district.is_empty() || w.district == district)
+                && (case_type.is_empty() || w.case_type == case_type)
+                && (kw.is_empty()
+                    || w.name.to_lowercase().contains(&kw)
+                    || w.address.to_lowercase().contains(&kw)
+                    || w.agency.to_lowercase().contains(&kw)
+                    || w.contractor.to_lowercase().contains(&kw)
+                    || w.district.contains(&kw))
+        })
+        .collect())
+}
+
+async fn ogc_fetch(state: &AppState) -> Result<Vec<Work>, String> {
+    let state2 = state.clone();
+    tokio::task::spawn_blocking(move || get_works(&state2, false))
+        .await
+        .unwrap_or_else(|e| Err(format!("fetch task failed: {e}")))
+        .map(|(works, _, _)| works)
+}
+
+fn ogc_error(status: StatusCode, code: &str, description: &str) -> axum::response::Response {
+    (
+        status,
+        Json(json!({"code": code, "description": description})),
+    )
+        .into_response()
+}
+
+fn pct_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b',') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+async fn ogc_landing() -> impl IntoResponse {
+    touch_activity();
+    Json(
+        json!({"title": "Taiwan Public Works Map OGC API - Features",
+        "description": "New Taipei City road excavation works as four OGC collections (all / ongoing / not started / ended; status derived from approved dates, not an official progress percentage). Coverage is NTPC approved road-excavation cases only; absence never means no works exist, and upstream failure returns 502 rather than an empty collection.",
+        "links": [
+            {"href": "/ogc", "rel": "self", "type": "application/json"},
+            {"href": "/ogc/conformance", "rel": "conformance", "type": "application/json"},
+            {"href": "/ogc/collections", "rel": "data", "type": "application/json"},
+            {"href": "/wfs?service=WFS&version=2.0.0&request=GetCapabilities", "rel": "wfs", "type": "application/xml"},
+            {"href": "/wms?service=WMS&version=1.3.0&request=GetCapabilities", "rel": "wms", "type": "application/xml"}]}),
+    )
+}
+
+async fn ogc_conformance() -> impl IntoResponse {
+    touch_activity();
+    Json(json!({"conformsTo": [
+        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core",
+        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson"]}))
+}
+
+async fn ogc_collections(State(state): State<AppState>) -> axum::response::Response {
+    touch_activity();
+    match ogc_fetch(&state).await {
+        Ok(works) => {
+            let cols: Vec<Value> = COLLECTIONS
+                .iter()
+                .map(|c| collection_json(c.0, &collection_works(&works, c.0)))
+                .collect();
+            Json(json!({"collections": cols,
+                "links": [{"href": "/ogc/collections", "rel": "self", "type": "application/json"}]}))
+            .into_response()
+        }
+        Err(e) => ogc_error(
+            StatusCode::BAD_GATEWAY,
+            "UpstreamUnavailable",
+            &format!("upstream open data unavailable, cannot judge (無法判讀): {e}"),
+        ),
+    }
+}
+
+async fn ogc_collection(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    touch_activity();
+    if collection_status(&id).is_none() {
+        return ogc_error(StatusCode::NOT_FOUND, "NotFound", "unknown collection");
+    }
+    match ogc_fetch(&state).await {
+        Ok(works) => Json(collection_json(&id, &collection_works(&works, &id))).into_response(),
+        Err(e) => ogc_error(
+            StatusCode::BAD_GATEWAY,
+            "UpstreamUnavailable",
+            &format!("upstream open data unavailable, cannot judge (無法判讀): {e}"),
+        ),
+    }
+}
+
+async fn ogc_items(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Query(q): Query<OgcQ>,
+) -> axum::response::Response {
+    touch_activity();
+    if collection_status(&id).is_none() {
+        return ogc_error(StatusCode::NOT_FOUND, "NotFound", "unknown collection");
+    }
+    let works = match ogc_fetch(&state).await {
+        Ok(w) => w,
+        Err(e) => {
+            return ogc_error(
+                StatusCode::BAD_GATEWAY,
+                "UpstreamUnavailable",
+                &format!("upstream open data unavailable, cannot judge (無法判讀): {e}"),
+            )
+        }
+    };
+    let rows = match ogc_filter(collection_works(&works, &id), &q) {
+        Ok(r) => r,
+        Err(e) => return ogc_error(StatusCode::BAD_REQUEST, "InvalidParameterValue", &e),
+    };
+    let matched = rows.len();
+    let limit = q.limit.unwrap_or(100).clamp(1, 1000);
+    let offset = q.offset.unwrap_or(0);
+    let page: Vec<Value> = rows
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|w| feature_geojson(&w))
+        .collect();
+    let returned = page.len();
+    let mut extra = String::new();
+    for (k, v) in [
+        ("bbox", &q.bbox),
+        ("q", &q.q),
+        ("district", &q.district),
+        ("type", &q.case_type),
+    ] {
+        if let Some(v) = v {
+            extra.push_str(&format!("&{k}={}", pct_encode(v)));
+        }
+    }
+    let mut links = vec![
+        json!({"href": format!("/ogc/collections/{id}/items?limit={limit}&offset={offset}{extra}"),
+        "rel": "self", "type": "application/geo+json"}),
+    ];
+    if offset + returned < matched {
+        links.push(json!({"href": format!("/ogc/collections/{id}/items?limit={limit}&offset={}{extra}", offset + returned),
+            "rel": "next", "type": "application/geo+json"}));
+    }
+    if offset > 0 {
+        links.push(json!({"href": format!("/ogc/collections/{id}/items?limit={limit}&offset={}{extra}", offset.saturating_sub(limit)),
+            "rel": "prev", "type": "application/geo+json"}));
+    }
+    (
+        [(header::CONTENT_TYPE, "application/geo+json")],
+        Json(json!({"type": "FeatureCollection", "features": page,
+            "numberMatched": matched, "numberReturned": returned, "links": links})),
+    )
+        .into_response()
+}
+
+async fn ogc_item(
+    State(state): State<AppState>,
+    axum::extract::Path((id, fid)): axum::extract::Path<(String, String)>,
+) -> axum::response::Response {
+    touch_activity();
+    if collection_status(&id).is_none() {
+        return ogc_error(StatusCode::NOT_FOUND, "NotFound", "unknown collection");
+    }
+    match ogc_fetch(&state).await {
+        Ok(works) => match collection_works(&works, &id).iter().find(|w| w.id == fid) {
+            Some(w) => (
+                [(header::CONTENT_TYPE, "application/geo+json")],
+                Json(feature_geojson(w)),
+            )
+                .into_response(),
+            None => ogc_error(StatusCode::NOT_FOUND, "NotFound", "unknown feature"),
+        },
+        Err(e) => ogc_error(
+            StatusCode::BAD_GATEWAY,
+            "UpstreamUnavailable",
+            &format!("upstream open data unavailable, cannot judge (無法判讀): {e}"),
+        ),
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn kv_lower(
+    q: &std::collections::HashMap<String, String>,
+) -> std::collections::HashMap<String, String> {
+    q.iter()
+        .map(|(k, v)| (k.to_lowercase(), v.clone()))
+        .collect()
+}
+
+fn xml_response(body: String) -> axum::response::Response {
+    (
+        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+        body,
+    )
+        .into_response()
+}
+
+fn ows_exception(status: StatusCode, msg: &str) -> axum::response::Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+        format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><ows:ExceptionReport xmlns:ows=\"http://www.opengis.net/ows/1.1\" version=\"1.1.0\"><ows:Exception exceptionCode=\"InvalidParameterValue\"><ows:ExceptionText>{}</ows:ExceptionText></ows:Exception></ows:ExceptionReport>",
+            xml_escape(msg)),
+    )
+        .into_response()
+}
+
+async fn wfs(
+    State(state): State<AppState>,
+    Query(raw): Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Response {
+    touch_activity();
+    let q = kv_lower(&raw);
+    let req = q
+        .get("request")
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    match req.as_str() {
+        "getcapabilities" => {
+            let (minx, miny, maxx, maxy) = NTPC_BBOX;
+            let types: String = COLLECTIONS
+                .iter()
+                .map(|c| {
+                    format!("<FeatureType><Name>publicworks:{}</Name><Title>{} / {}</Title><DefaultCRS>urn:ogc:def:crs:OGC:1.3:CRS84</DefaultCRS><WGS84BoundingBox><LowerCorner>{minx} {miny}</LowerCorner><UpperCorner>{maxx} {maxy}</UpperCorner></WGS84BoundingBox></FeatureType>",
+                        c.0, xml_escape(c.3), xml_escape(c.2))
+                })
+                .collect();
+            xml_response(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><WFS_Capabilities xmlns=\"http://www.opengis.net/wfs/2.0\" xmlns:ows=\"http://www.opengis.net/ows/1.1\" xmlns:publicworks=\"{OGC_NS}\" version=\"2.0.0\"><ows:ServiceIdentification><ows:Title>Taiwan Public Works Map WFS</ows:Title><ows:Abstract>New Taipei City road excavation works in four collections (all / ongoing / not started / ended; status derived from approved dates). Absence never means no works exist.</ows:Abstract></ows:ServiceIdentification><ows:OperationsMetadata><ows:Operation name=\"GetCapabilities\"/><ows:Operation name=\"DescribeFeatureType\"/><ows:Operation name=\"GetFeature\"/></ows:OperationsMetadata><FeatureTypeList>{types}</FeatureTypeList></WFS_Capabilities>"))
+        }
+        "describefeaturetype" => xml_response(format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xsd:schema xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:gml=\"http://www.opengis.net/gml/3.2\" xmlns:publicworks=\"{OGC_NS}\" targetNamespace=\"{OGC_NS}\" elementFormDefault=\"qualified\"><xsd:element name=\"feature\" type=\"publicworks:FeatureType\"/><xsd:complexType name=\"FeatureType\"><xsd:sequence><xsd:element name=\"geometry\" type=\"gml:PointPropertyType\" minOccurs=\"0\"/><xsd:element name=\"name\" type=\"xsd:string\"/><xsd:element name=\"county\" type=\"xsd:string\"/><xsd:element name=\"district\" type=\"xsd:string\"/><xsd:element name=\"village\" type=\"xsd:string\"/><xsd:element name=\"address\" type=\"xsd:string\"/><xsd:element name=\"case_type\" type=\"xsd:string\"/><xsd:element name=\"agency\" type=\"xsd:string\"/><xsd:element name=\"contractor\" type=\"xsd:string\"/><xsd:element name=\"exam_unit\" type=\"xsd:string\"/><xsd:element name=\"start\" type=\"xsd:string\"/><xsd:element name=\"end\" type=\"xsd:string\"/><xsd:element name=\"work_period\" type=\"xsd:string\"/><xsd:element name=\"permit_status\" type=\"xsd:string\"/><xsd:element name=\"status\" type=\"xsd:string\"/><xsd:element name=\"source\" type=\"xsd:string\"/></xsd:sequence></xsd:complexType></xsd:schema>"
+        )),
+        "getfeature" => {
+            let type_names = q
+                .get("typenames")
+                .or_else(|| q.get("typename"))
+                .cloned()
+                .unwrap_or_else(|| "ntpc-road-excavation".into());
+            let ids: Vec<String> = if type_names == "all" {
+                COLLECTIONS.iter().map(|c| c.0.to_string()).collect()
+            } else {
+                type_names
+                    .split(',')
+                    .map(|t| t.trim().rsplit(':').next().unwrap_or("").to_string())
+                    .collect()
+            };
+            if ids.iter().any(|id| collection_status(id).is_none()) {
+                return ows_exception(StatusCode::BAD_REQUEST, "unknown typeNames");
+            }
+            let works = match ogc_fetch(&state).await {
+                Ok(w) => w,
+                Err(e) => {
+                    return ows_exception(
+                        StatusCode::BAD_GATEWAY,
+                        &format!("upstream open data unavailable, cannot judge: {e}"),
+                    )
+                }
+            };
+            let oq = OgcQ {
+                limit: None,
+                offset: None,
+                bbox: q.get("bbox").cloned(),
+                q: q.get("q").cloned(),
+                district: q.get("district").cloned(),
+                case_type: q.get("type").cloned(),
+            };
+            let mut rows: Vec<Work> = Vec::new();
+            for id in &ids {
+                match ogc_filter(collection_works(&works, id), &oq) {
+                    Ok(r) => rows.extend(r),
+                    Err(e) => return ows_exception(StatusCode::BAD_REQUEST, &e),
+                }
+            }
+            let matched = rows.len();
+            let count = q
+                .get("count")
+                .or_else(|| q.get("maxfeatures"))
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(1000)
+                .clamp(1, 10000);
+            let start = q
+                .get("startindex")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(0);
+            let page: Vec<Work> = rows.into_iter().skip(start).take(count).collect();
+            let fmt = q
+                .get("outputformat")
+                .map(|s| s.to_lowercase())
+                .unwrap_or_default();
+            if fmt.contains("json") {
+                let feats: Vec<Value> = page.iter().map(feature_geojson).collect();
+                (
+                    [(header::CONTENT_TYPE, "application/geo+json")],
+                    Json(json!({"type": "FeatureCollection", "features": feats,
+                        "numberMatched": matched, "numberReturned": feats.len()})),
+                )
+                    .into_response()
+            } else {
+                let members: String = page
+                    .iter()
+                    .map(|w| {
+                        let geom = match (w.lat, w.lng) {
+                            (Some(lat), Some(lng)) => format!("<publicworks:geometry><gml:Point srsName=\"urn:ogc:def:crs:OGC:1.3:CRS84\"><gml:pos>{lng} {lat}</gml:pos></gml:Point></publicworks:geometry>"),
+                            _ => String::new(),
+                        };
+                        format!("<wfs:member><publicworks:feature gml:id=\"f{}\">{geom}<publicworks:name>{}</publicworks:name><publicworks:county>{}</publicworks:county><publicworks:district>{}</publicworks:district><publicworks:village>{}</publicworks:village><publicworks:address>{}</publicworks:address><publicworks:case_type>{}</publicworks:case_type><publicworks:agency>{}</publicworks:agency><publicworks:contractor>{}</publicworks:contractor><publicworks:exam_unit>{}</publicworks:exam_unit><publicworks:start>{}</publicworks:start><publicworks:end>{}</publicworks:end><publicworks:work_period>{}</publicworks:work_period><publicworks:permit_status>{}</publicworks:permit_status><publicworks:status>{}</publicworks:status><publicworks:source>{}</publicworks:source></publicworks:feature></wfs:member>",
+                            xml_escape(&w.id),
+                            xml_escape(&w.name), xml_escape(&w.county),
+                            xml_escape(&w.district), xml_escape(&w.village),
+                            xml_escape(&w.address), xml_escape(&w.case_type),
+                            xml_escape(&w.agency), xml_escape(&w.contractor),
+                            xml_escape(&w.exam_unit), xml_escape(&w.start),
+                            xml_escape(&w.end), xml_escape(&w.work_period),
+                            xml_escape(&w.permit_status), xml_escape(&w.status),
+                            xml_escape(&w.source))
+                    })
+                    .collect();
+                xml_response(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><wfs:FeatureCollection xmlns:wfs=\"http://www.opengis.net/wfs/2.0\" xmlns:gml=\"http://www.opengis.net/gml/3.2\" xmlns:publicworks=\"{OGC_NS}\" numberMatched=\"{matched}\" numberReturned=\"{}\">{members}</wfs:FeatureCollection>", page.len()))
+            }
+        }
+        _ => ows_exception(
+            StatusCode::BAD_REQUEST,
+            "unsupported WFS request; use GetCapabilities, DescribeFeatureType or GetFeature",
+        ),
+    }
+}
+
+fn wms_bbox(q: &std::collections::HashMap<String, String>) -> Option<(f64, f64, f64, f64)> {
+    let bb = parse_bbox(q.get("bbox")?)?;
+    let crs = q
+        .get("crs")
+        .or_else(|| q.get("srs"))
+        .map(|s| s.to_uppercase())
+        .unwrap_or_default();
+    // WMS 1.3.0 EPSG:4326 axis order is lat,lon; CRS:84 is lon,lat.
+    if crs.contains("4326") {
+        Some((bb.1, bb.0, bb.3, bb.2))
+    } else {
+        Some(bb)
+    }
+}
+
+fn wms_layers(q: &std::collections::HashMap<String, String>) -> Vec<String> {
+    let raw = q
+        .get("layers")
+        .or_else(|| q.get("query_layers"))
+        .cloned()
+        .unwrap_or_else(|| "ntpc-road-excavation".into());
+    if raw == "all" {
+        COLLECTIONS.iter().map(|c| c.0.to_string()).collect()
+    } else {
+        raw.split(',')
+            .map(|t| t.trim().rsplit(':').next().unwrap_or("").to_string())
+            .collect()
+    }
+}
+
+fn status_color(status: &str) -> (&'static str, (u8, u8, u8)) {
+    // (SVG hex, BMP (b, g, r)); matches the web map legend colours.
+    match status {
+        "ongoing" => ("#16a34a", (74, 163, 22)),
+        "future" => ("#2563eb", (235, 99, 37)),
+        "ended" => ("#94a3b8", (184, 163, 148)),
+        _ => ("#f59e0b", (11, 158, 245)),
+    }
+}
+
+async fn wms(
+    State(state): State<AppState>,
+    Query(raw): Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Response {
+    touch_activity();
+    let q = kv_lower(&raw);
+    let req = q
+        .get("request")
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    match req.as_str() {
+        "getcapabilities" => {
+            let (minx, miny, maxx, maxy) = NTPC_BBOX;
+            let layers: String = COLLECTIONS
+                .iter()
+                .map(|c| {
+                    format!("<Layer queryable=\"1\"><Name>{}</Name><Title>{} / {}</Title><CRS>EPSG:4326</CRS><CRS>CRS:84</CRS><EX_GeographicBoundingBox><westBoundLongitude>{minx}</westBoundLongitude><eastBoundLongitude>{maxx}</eastBoundLongitude><southBoundLatitude>{miny}</southBoundLatitude><northBoundLatitude>{maxy}</northBoundLatitude></EX_GeographicBoundingBox></Layer>",
+                        c.0, xml_escape(c.3), xml_escape(c.2))
+                })
+                .collect();
+            xml_response(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><WMS_Capabilities xmlns=\"http://www.opengis.net/wms\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.3.0\"><Service><Name>WMS</Name><Title>Taiwan Public Works Map WMS</Title><Abstract>New Taipei City road excavation works as point layers (all / ongoing / not started / ended; status derived from approved dates). Absence never means no works exist.</Abstract></Service><Capability><Request><GetCapabilities><Format>text/xml</Format></GetCapabilities><GetMap><Format>image/svg+xml</Format><Format>image/bmp</Format></GetMap><GetFeatureInfo><Format>application/json</Format></GetFeatureInfo></Request><Exception><Format>XML</Format></Exception><Layer><Title>Taiwan Public Works Map</Title><CRS>EPSG:4326</CRS><CRS>CRS:84</CRS>{layers}</Layer></Capability></WMS_Capabilities>"))
+        }
+        "getmap" | "getfeatureinfo" => {
+            let ids = wms_layers(&q);
+            if ids.iter().any(|id| collection_status(id).is_none()) {
+                return ows_exception(StatusCode::BAD_REQUEST, "unknown layers");
+            }
+            let Some(bb) = wms_bbox(&q) else {
+                return ows_exception(
+                    StatusCode::BAD_REQUEST,
+                    "invalid bbox; WMS 1.3.0 EPSG:4326 is minLat,minLon,maxLat,maxLon, CRS:84 is minLon,minLat,maxLon,maxLat",
+                );
+            };
+            let width = q
+                .get("width")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(800)
+                .clamp(64, 2048);
+            let height = q
+                .get("height")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(600)
+                .clamp(64, 2048);
+            let works = match ogc_fetch(&state).await {
+                Ok(w) => w,
+                Err(e) => {
+                    return ows_exception(
+                        StatusCode::BAD_GATEWAY,
+                        &format!("upstream open data unavailable, cannot judge: {e}"),
+                    )
+                }
+            };
+            let rows: Vec<Work> = works
+                .into_iter()
+                .filter(|w| {
+                    ids.iter().any(|id| {
+                        collection_status(id) == Some("all")
+                            || collection_status(id) == Some(w.status.as_str())
+                    }) && in_bbox(w, Some(bb))
+                })
+                .collect();
+            if req == "getfeatureinfo" {
+                let px = q
+                    .get("i")
+                    .or_else(|| q.get("x"))
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(-1.0);
+                let py = q
+                    .get("j")
+                    .or_else(|| q.get("y"))
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(-1.0);
+                let mut best: Option<(f64, Value)> = None;
+                for w in &rows {
+                    let (Some(lat), Some(lng)) = (w.lat, w.lng) else {
+                        continue;
+                    };
+                    let x = (lng - bb.0) / (bb.2 - bb.0) * width as f64;
+                    let y = (bb.3 - lat) / (bb.3 - bb.1) * height as f64;
+                    let d = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
+                    if d <= 12.0 && best.as_ref().map(|(bd, _)| d < *bd).unwrap_or(true) {
+                        best = Some((d, feature_geojson(w)));
+                    }
+                }
+                let feats: Vec<Value> = best.into_iter().map(|(_, f)| f).collect();
+                return Json(json!({"type": "FeatureCollection", "features": feats}))
+                    .into_response();
+            }
+            let fmt = q
+                .get("format")
+                .map(|s| s.to_lowercase())
+                .unwrap_or_else(|| "image/svg+xml".into());
+            if fmt.contains("bmp") {
+                // 24-bit BMP point rendering (no image dependency).
+                let row_bytes = ((width * 3 + 3) / 4) * 4;
+                let img_size = row_bytes * height;
+                let mut bmp = Vec::with_capacity(54 + img_size);
+                bmp.extend_from_slice(b"BM");
+                bmp.extend_from_slice(&((54 + img_size) as u32).to_le_bytes());
+                bmp.extend_from_slice(&[0; 4]);
+                bmp.extend_from_slice(&54u32.to_le_bytes());
+                bmp.extend_from_slice(&40u32.to_le_bytes());
+                bmp.extend_from_slice(&(width as i32).to_le_bytes());
+                bmp.extend_from_slice(&(height as i32).to_le_bytes());
+                bmp.extend_from_slice(&1u16.to_le_bytes());
+                bmp.extend_from_slice(&24u16.to_le_bytes());
+                bmp.extend_from_slice(&[0; 24]);
+                bmp.extend_from_slice(&(img_size as u32).to_le_bytes());
+                bmp.extend_from_slice(&[0; 16]);
+                let mut pixels = vec![255u8; img_size];
+                for w in &rows {
+                    let (Some(lat), Some(lng)) = (w.lat, w.lng) else {
+                        continue;
+                    };
+                    let cx = ((lng - bb.0) / (bb.2 - bb.0) * width as f64) as i32;
+                    let cy = ((bb.3 - lat) / (bb.3 - bb.1) * height as f64) as i32;
+                    let (b, g, r) = status_color(&w.status).1;
+                    for dy in -3..=3 {
+                        for dx in -3..=3 {
+                            let (x, y) = (cx + dx, cy + dy);
+                            if x >= 0
+                                && y >= 0
+                                && (x as usize) < width
+                                && (y as usize) < height
+                                && dx * dx + dy * dy <= 9
+                            {
+                                let row = height - 1 - y as usize;
+                                let i = row * row_bytes + x as usize * 3;
+                                pixels[i] = b;
+                                pixels[i + 1] = g;
+                                pixels[i + 2] = r;
+                            }
+                        }
+                    }
+                }
+                bmp.extend_from_slice(&pixels);
+                ([(header::CONTENT_TYPE, "image/bmp")], bmp).into_response()
+            } else if fmt.contains("svg") {
+                let circles: String = rows
+                    .iter()
+                    .filter_map(|w| {
+                        let (lat, lng) = (w.lat?, w.lng?);
+                        let x = (lng - bb.0) / (bb.2 - bb.0) * width as f64;
+                        let y = (bb.3 - lat) / (bb.3 - bb.1) * height as f64;
+                        Some(format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"4\" fill=\"{}\"><title>{} ({})</title></circle>",
+                            status_color(&w.status).0,
+                            xml_escape(&w.name), xml_escape(&w.status)))
+                    })
+                    .collect();
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")],
+                    format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\"><rect width=\"100%\" height=\"100%\" fill=\"#f0f9ff\"/>{circles}</svg>"),
+                )
+                    .into_response()
+            } else {
+                ows_exception(
+                    StatusCode::BAD_REQUEST,
+                    "unsupported format; use image/svg+xml or image/bmp",
+                )
+            }
+        }
+        _ => ows_exception(
+            StatusCode::BAD_REQUEST,
+            "unsupported WMS request; use GetCapabilities, GetMap or GetFeatureInfo",
+        ),
+    }
+}
+
 /// County directory: 1999 citizen hotline exists in all 22 counties/cities
 /// (NCC short code; dialled inside the county it reaches that county).
 /// Out-of-county numbers are only listed where verified from an official
@@ -455,9 +1181,24 @@ async fn export_csv(
 fn counties() -> Value {
     // (zh, en, homepage, out_of_county_number_or_empty)
     let rows: &[(&str, &str, &str, &str)] = &[
-        ("臺北市", "Taipei City", "https://www.gov.taipei", "02-27208889"),
-        ("新北市", "New Taipei City", "https://www.ntpc.gov.tw", "02-29603456"),
-        ("桃園市", "Taoyuan City", "https://www.tycg.gov.tw", "03-2189000"),
+        (
+            "臺北市",
+            "Taipei City",
+            "https://www.gov.taipei",
+            "02-27208889",
+        ),
+        (
+            "新北市",
+            "New Taipei City",
+            "https://www.ntpc.gov.tw",
+            "02-29603456",
+        ),
+        (
+            "桃園市",
+            "Taoyuan City",
+            "https://www.tycg.gov.tw",
+            "03-2189000",
+        ),
         ("臺中市", "Taichung City", "https://www.taichung.gov.tw", ""),
         ("臺南市", "Tainan City", "https://www.tainan.gov.tw", ""),
         ("高雄市", "Kaohsiung City", "https://www.kcg.gov.tw", ""),
@@ -466,7 +1207,12 @@ fn counties() -> Value {
         ("嘉義市", "Chiayi City", "https://www.chiayi.gov.tw", ""),
         ("新竹縣", "Hsinchu County", "https://www.hsinchu.gov.tw", ""),
         ("苗栗縣", "Miaoli County", "https://www.miaoli.gov.tw", ""),
-        ("彰化縣", "Changhua County", "https://www.chcg.gov.tw", "04-7531999"),
+        (
+            "彰化縣",
+            "Changhua County",
+            "https://www.chcg.gov.tw",
+            "04-7531999",
+        ),
         ("南投縣", "Nantou County", "https://www.nantou.gov.tw", ""),
         ("雲林縣", "Yunlin County", "https://www.yunlin.gov.tw", ""),
         ("嘉義縣", "Chiayi County", "https://www.cyhg.gov.tw", ""),
@@ -476,7 +1222,12 @@ fn counties() -> Value {
         ("臺東縣", "Taitung County", "https://www.taitung.gov.tw", ""),
         ("澎湖縣", "Penghu County", "https://www.penghu.gov.tw", ""),
         ("金門縣", "Kinmen County", "https://www.kinmen.gov.tw", ""),
-        ("連江縣", "Lienchiang County", "https://www.matsu.gov.tw", ""),
+        (
+            "連江縣",
+            "Lienchiang County",
+            "https://www.matsu.gov.tw",
+            "",
+        ),
     ];
     json!(rows
         .iter()
@@ -585,7 +1336,9 @@ fn sources() -> Value {
 
 async fn health() -> impl IntoResponse {
     touch_activity();
-    Json(json!({"status": "ok", "service": "taiwan-public-works-map", "version": env!("CARGO_PKG_VERSION")}))
+    Json(
+        json!({"status": "ok", "service": "taiwan-public-works-map", "version": env!("CARGO_PKG_VERSION")}),
+    )
 }
 
 async fn sources_handler() -> impl IntoResponse {
@@ -651,15 +1404,29 @@ async fn main() {
         .route("/api/sources", get(sources_handler))
         .route("/api/works", get(works_handler))
         .route("/api/export.csv", get(export_csv))
+        .route("/ogc", get(ogc_landing))
+        .route("/ogc/conformance", get(ogc_conformance))
+        .route("/ogc/collections", get(ogc_collections))
+        .route("/ogc/collections/{id}", get(ogc_collection))
+        .route("/ogc/collections/{id}/items", get(ogc_items))
+        .route("/ogc/collections/{id}/items/{fid}", get(ogc_item))
+        .route("/wfs", get(wfs))
+        .route("/wms", get(wms))
         .with_state(AppState::default());
     spawn_idle_exit();
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
     let listener = match make_listener(&addr).await {
         Ok(v) => v,
-        Err(e) => { eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); }
+        Err(e) => {
+            eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)");
+            std::process::exit(1);
+        }
     };
     println!("taiwan-public-works-map listening on http://{addr}");
-    if let Err(e) = axum::serve(listener, app).await { eprintln!("error: server failed: {e}"); std::process::exit(1); }
+    if let Err(e) = axum::serve(listener, app).await {
+        eprintln!("error: server failed: {e}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
@@ -678,15 +1445,27 @@ mod tests {
     fn status_derivation() {
         let today = days_from_civil(2026, 12, 25);
         assert_eq!(
-            derive_status(Some(days_from_civil(2026, 1, 1)), Some(days_from_civil(2027, 1, 1)), today),
+            derive_status(
+                Some(days_from_civil(2026, 1, 1)),
+                Some(days_from_civil(2027, 1, 1)),
+                today
+            ),
             "ongoing"
         );
         assert_eq!(
-            derive_status(Some(days_from_civil(2027, 2, 1)), Some(days_from_civil(2027, 3, 1)), today),
+            derive_status(
+                Some(days_from_civil(2027, 2, 1)),
+                Some(days_from_civil(2027, 3, 1)),
+                today
+            ),
             "future"
         );
         assert_eq!(
-            derive_status(Some(days_from_civil(2025, 1, 1)), Some(days_from_civil(2025, 6, 1)), today),
+            derive_status(
+                Some(days_from_civil(2025, 1, 1)),
+                Some(days_from_civil(2025, 6, 1)),
+                today
+            ),
             "ended"
         );
         assert_eq!(derive_status(None, None, today), "unknown");
@@ -728,7 +1507,11 @@ mod tests {
     fn counties_directory_complete() {
         let c = counties();
         assert_eq!(c.as_array().unwrap().len(), 22);
-        assert!(c.as_array().unwrap().iter().all(|r| r["hotline_in_county"] == "1999"));
+        assert!(c
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["hotline_in_county"] == "1999"));
     }
 
     #[test]
@@ -736,10 +1519,145 @@ mod tests {
         let src = sources();
         assert_eq!(src["integrated"].as_array().unwrap().len(), 1);
         assert!(src["link_only"].as_array().unwrap().len() >= 6);
-        assert_eq!(src["hotlines"]["citizen_oversight"]["phone"], "0800-009-609");
-        let summary = src["link_only"].as_array().unwrap().iter()
-            .find(|x| x["key"] == "pcc-public-works-summary").unwrap();
-        assert_eq!(summary["url"], "https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001");
+        assert_eq!(
+            src["hotlines"]["citizen_oversight"]["phone"],
+            "0800-009-609"
+        );
+        let summary = src["link_only"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["key"] == "pcc-public-works-summary")
+            .unwrap();
+        assert_eq!(
+            summary["url"],
+            "https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001"
+        );
         assert_eq!(summary["api_available"], false);
+    }
+    fn sample_work(id: &str, status: &str, lat: Option<f64>, lng: Option<f64>) -> Work {
+        Work {
+            id: id.to_string(),
+            name: format!("工程{id}"),
+            county: "新北市".to_string(),
+            district: "土城區".to_string(),
+            village: "員福里".to_string(),
+            address: "土城區中央路二段".to_string(),
+            case_type: "計畫".to_string(),
+            agency: "新北市政府水利局".to_string(),
+            contractor: "測試營造有限公司".to_string(),
+            exam_unit: "土城區公所".to_string(),
+            start: "2022-12-12".to_string(),
+            end: "2027-01-13".to_string(),
+            work_period: "日間施工".to_string(),
+            permit_status: "已核發許可證".to_string(),
+            status: status.to_string(),
+            lat,
+            lng,
+            source: "ntpc-road-excavation".to_string(),
+        }
+    }
+
+    #[test]
+    fn ogc_collections_split_by_derived_status() {
+        let works = vec![
+            sample_work("1", "ongoing", Some(24.97), Some(121.44)),
+            sample_work("2", "future", Some(25.01), Some(121.46)),
+            sample_work("3", "ended", None, None),
+            sample_work("4", "unknown", Some(24.90), Some(121.40)),
+        ];
+        assert_eq!(COLLECTIONS.len(), 4);
+        assert_eq!(collection_works(&works, "ntpc-road-excavation").len(), 4);
+        assert_eq!(
+            collection_works(&works, "ntpc-road-excavation-ongoing")[0].id,
+            "1"
+        );
+        assert_eq!(
+            collection_works(&works, "ntpc-road-excavation-future")[0].id,
+            "2"
+        );
+        assert_eq!(
+            collection_works(&works, "ntpc-road-excavation-ended")[0].id,
+            "3"
+        );
+        assert!(collection_status("nope").is_none());
+        let (zh, en) = collection_title("ntpc-road-excavation-future");
+        assert!(zh.contains("未開工") && en.contains("not started"));
+    }
+
+    #[test]
+    fn ogc_geojson_geometry_order_and_null() {
+        let f = feature_geojson(&sample_work("1", "ongoing", Some(24.97), Some(121.44)));
+        assert_eq!(f["type"], "Feature");
+        assert_eq!(f["id"], "1");
+        // GeoJSON / CRS84 order is [lng, lat].
+        assert_eq!(f["geometry"]["coordinates"][0], 121.44);
+        assert_eq!(f["geometry"]["coordinates"][1], 24.97);
+        assert_eq!(f["properties"]["status"], "ongoing");
+        let f2 = feature_geojson(&sample_work("3", "ended", None, None));
+        assert!(f2["geometry"].is_null());
+    }
+
+    #[test]
+    fn ogc_bbox_parse_and_filter() {
+        assert_eq!(
+            parse_bbox("121.4,24.9,121.5,25.0"),
+            Some((121.4, 24.9, 121.5, 25.0))
+        );
+        assert!(parse_bbox("121.5,24.9,121.4,25.0").is_none());
+        assert!(parse_bbox("a,b,c,d").is_none());
+        assert!(parse_bbox("121.4,24.9").is_none());
+        let works = vec![
+            sample_work("1", "ongoing", Some(24.97), Some(121.44)),
+            sample_work("2", "ongoing", Some(25.20), Some(121.60)),
+            sample_work("3", "ongoing", None, None),
+        ];
+        let q = OgcQ {
+            bbox: Some("121.4,24.9,121.5,25.0".to_string()),
+            ..Default::default()
+        };
+        let rows = ogc_filter(works.clone(), &q).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "1");
+        // No bbox keeps coordinate-less records.
+        assert_eq!(ogc_filter(works, &OgcQ::default()).unwrap().len(), 3);
+        let bad = OgcQ {
+            bbox: Some("x".to_string()),
+            ..Default::default()
+        };
+        assert!(ogc_filter(vec![], &bad).is_err());
+    }
+
+    #[test]
+    fn ogc_collection_json_counts_and_extent() {
+        let works = vec![
+            sample_work("1", "ongoing", Some(24.97), Some(121.44)),
+            sample_work("2", "ongoing", Some(25.01), Some(121.46)),
+        ];
+        let c = collection_json("ntpc-road-excavation-ongoing", &works);
+        assert_eq!(c["id"], "ntpc-road-excavation-ongoing");
+        assert_eq!(c["numberMatched"], 2);
+        assert_eq!(c["extent"]["spatial"]["bbox"][0][0], 121.44);
+        assert_eq!(c["extent"]["spatial"]["bbox"][0][3], 25.01);
+        assert!(c["title"].as_str().unwrap().contains("施工中"));
+        // Empty collection falls back to the NTPC extent, never a fake 0-area box.
+        let empty = collection_json("ntpc-road-excavation-ended", &[]);
+        assert_eq!(empty["numberMatched"], 0);
+        assert_eq!(empty["extent"]["spatial"]["bbox"][0][0], NTPC_BBOX.0);
+    }
+
+    #[test]
+    fn ogc_xml_escape_and_wms_axis_order() {
+        assert_eq!(xml_escape("a<&>\"'b"), "a&lt;&amp;&gt;&quot;&apos;b");
+        let mut q = std::collections::HashMap::new();
+        q.insert("bbox".to_string(), "24.9,121.4,25.0,121.5".to_string());
+        q.insert("crs".to_string(), "EPSG:4326".to_string());
+        // WMS 1.3.0 EPSG:4326 arrives as lat,lon and is swapped to lon,lat.
+        assert_eq!(wms_bbox(&q), Some((121.4, 24.9, 121.5, 25.0)));
+        q.insert("bbox".to_string(), "121.4,24.9,121.5,25.0".to_string());
+        q.insert("crs".to_string(), "CRS:84".to_string());
+        assert_eq!(wms_bbox(&q), Some((121.4, 24.9, 121.5, 25.0)));
+        assert_eq!(status_color("ongoing").0, "#16a34a");
+        assert_eq!(pct_encode("板橋區"), "%E6%9D%BF%E6%A9%8B%E5%8D%80");
     }
 }

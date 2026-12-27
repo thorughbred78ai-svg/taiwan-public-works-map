@@ -10,5 +10,7 @@ const data = await get("/api/works", { status: "ongoing", q: "污水" });
 console.log("matched:", data.matched, "upstream:", data.total_upstream);
 for (const w of data.works.slice(0, 5))
   console.log(w.district, w.name, w.start, "~", w.end, w.status);
+const cols = await get("/ogc/collections");
+console.log("ogc collections:", cols.collections.map(c => [c.id, c.numberMatched]));
 const src = await get("/api/sources");
 console.log("citizen oversight:", src.hotlines.citizen_oversight.phone);

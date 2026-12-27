@@ -1,8 +1,8 @@
 [package]
 name = "taiwan-public-works-map"
-version = "1.2.1"
+version = "1.3.0"
 edition = "2021"
-description = "Taiwan public works distribution and construction status platform: address/project search, Leaflet GIS map (OSM/NLSC), derived construction status, PCC public-works summary entry, citizen-oversight and county 1999 hotline directory (Rust axum)"
+description = "Taiwan public works distribution and construction status platform: address/project search, MapLibre GIS map (OSM/NLSC), derived construction status, OGC API Features + WFS 2.0 + WMS 1.3.0 collections, PCC public-works summary entry, citizen-oversight and county 1999 hotline directory (Rust axum)"
 license = "MIT"
 
 [features]

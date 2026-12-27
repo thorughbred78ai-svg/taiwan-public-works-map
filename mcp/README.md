@@ -10,6 +10,7 @@ No MCP server is bundled; agents call the local HTTP service (health-check first
 | `public_works_search` | `GET /api/works` | `q?, district?, type?, status?=ongoing\|future\|ended\|all` | 以地址／工程名稱／機關／廠商查詢施工中（預設）公共工程，含座標與推導狀態 Search works by address/name/agency/contractor with coordinates and derived status |
 | `public_works_sources` | `GET /api/sources` | - | 資料來源實測目錄（含工程會公共工程概要查詢官方入口，限 100 萬元以上在建、月填報、無公開 API）、全民督工與 22 縣市 1999 專線 Source catalog (incl. PCC public-works summary official entry, NT$1M+ in-construction, monthly reporting, no public API) and hotlines |
 | `public_works_export` | `GET /api/export.csv` | 同 search | 去識別 CSV De-identified CSV |
+| `public_works_ogc_items` | `GET /ogc/collections/{id}/items` | `id=ntpc-road-excavation[-ongoing\|-future\|-ended], limit?, offset?, bbox?, q?, district?, type?` | OGC API - Features GeoJSON（另有 WFS 2.0 `/wfs`、WMS 1.3.0 `/wms` 供 QGIS）OGC GeoJSON; WFS/WMS for QGIS |
 
 包裝範例（Python，stdio MCP server 內呼叫 HTTP）/ Wrapping sketch:
 

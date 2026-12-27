@@ -33,6 +33,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8919`，前端內嵌 binary；地圖 Map
 - **地址／工程名稱快速查詢**：關鍵字查工程名稱、施工地點（地址）、申請／主辦單位、施工廠商、行政區；行政區、案件類別（一般／民生／新建房屋／緊急／計畫）、施工狀態篩選；統計卡與清單（上限 300 筆並標明）、去識別 CSV 下載
 - **公共工程分布 GIS 圖台**：MapLibre GL JS，底圖 OSM／NLSC EMAP 切換，點位依狀態著色（施工中綠、未開工藍、已結束灰），popup 含工程名稱、地點、機關、廠商、核准期間、狀態
 - **施工狀態**：依核准起訖日期與今日（Asia/Taipei）推導施工中／未開工／已結束，介面與 API 明示為推導值、非官方進度百分比
+- **OGC 標準介面（v1.3.0）**：新北市道路挖掘以 OGC API - Features（`/ogc`）、WFS 2.0（`/wfs`）、WMS 1.3.0（`/wms`）發布四個 collections／圖層——全部 `ntpc-road-excavation`、施工中 `ntpc-road-excavation-ongoing`、未開工 `ntpc-road-excavation-future`、已結束 `ntpc-road-excavation-ended`；GeoJSON/GML、bbox 篩選、分頁，QGIS 可直接串接。查無資料不代表無工程，上游失敗回 502 不回空圖層
 - **工程會公共工程概要查詢入口**：連結至行政院公共工程委員會「公共工程雲端服務網」公共工程概要查詢（<https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001>），可依標案名稱／執行機關查詢工程概要、施工地點與進度；僅限 100 萬元以上在建工程、由執行機關按月填報，無公開 API，本平台僅官方連結導向，不串接、不代查、不儲存查詢結果
 - **全民督工及各縣市陳情專線彙整**：全民督工通報專線 0800-009-609＋官方通報系統連結、工程會總機 02-8789-7500、政府電子採購網客服 0800-080-512、閒置公共設施通報 0800-085-854、22 縣市 1999（境內撥打；外縣市號碼僅列已查證者：臺北 02-27208889、新北 02-29603456、桃園 03-2189000、彰化 04-7531999，其餘導向縣市政府官網）
 - **雙語介面**：繁體中文／English 即時切換（類別、狀態、行政區英譯對照；工程名稱、地址、機關、廠商為專名，英文模式標示原文 zh-TW）
@@ -62,6 +63,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8919`，前端內嵌 binary；地圖 Map
 - 工程會公共工程概要查詢僅涵蓋 100 萬元以上在建工程且為機關月填報，未達門檻、已完工或尚未填報者可能查無結果，不代表無工程；進度以官方系統為準。
 - 施工狀態為核准日期推導：已核准未進場、展延未即時更新等無法由開放資料得知；現場狀態以主管機關公告與工程告示牌為準。
 - 座標由 TWD97 TM2 轉換 WGS84，屬點位概略位置，非施工範圍界線。
+- OGC/WFS/WMS 僅發布新北市道路挖掘四個狀態 collections（狀態為日期推導）；「全部」含無法推導狀態（unknown）者，狀態 collections 不含。WMS GetMap 僅 SVG/BMP 點位渲染（依狀態著色），無 PNG；座標系僅 CRS84／EPSG:4326。
 - 1999 於縣市交界以手機撥打可能接通鄰近縣市，請改撥已查證外縣市號碼或至官網查詢；緊急報案 110、救災救護 119。
 
 ## Telegram 查詢與推播範例
@@ -81,6 +83,7 @@ A single Rust axum service (binds `127.0.0.1:8919`, front end embedded; MapLibre
 - **Address / project search**: keyword over project name, site address, agency, contractor and district; district, case-type and status filters; statistics, list (capped at 300 rows, labelled) and de-identified CSV download
 - **GIS distribution map**: MapLibre GL JS with OSM / NLSC basemap switch; points coloured by status (ongoing green, not started blue, ended grey) with detail popups
 - **Construction status**: derived from approved start/end dates versus today (Asia/Taipei), explicitly labelled as derived, not an official progress percentage
+- **OGC standard interfaces (v1.3.0)**: New Taipei City road excavation works published via OGC API - Features (`/ogc`), WFS 2.0 (`/wfs`) and WMS 1.3.0 (`/wms`) as four collections/layers — all `ntpc-road-excavation`, ongoing `ntpc-road-excavation-ongoing`, not started `ntpc-road-excavation-future`, ended `ntpc-road-excavation-ended`; GeoJSON/GML, bbox filtering and paging, ready for QGIS. No feature never means no works exist; upstream failure returns 502, never a faked empty layer
 - **PCC public-works summary entry**: links to the Public Construction Commission cloud-service summary search (<https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001>); search by tender name or executing agency for the project summary, construction site and progress. In-construction projects of NT$1 million or more only, reported monthly by agencies; no public API, so this platform only links to the official entry and does not integrate, query on your behalf, or store results
 - **Citizen oversight & complaint hotlines**: PCC citizen-oversight 0800-009-609 with official reporting link, PCC switchboard, e-procurement support, idle-facilities hotline, and 1999 for all 22 counties/cities (out-of-county numbers only where verified; otherwise the official homepage)
 - **Bilingual UI**: zh-TW / English switch (types, statuses and districts translated; project names, addresses, agencies and contractors are proper nouns shown in original zh-TW)
@@ -110,6 +113,7 @@ A single Rust axum service (binds `127.0.0.1:8919`, front end embedded; MapLibre
 - The PCC summary search covers only in-construction projects of NT$1 million or more with monthly agency reporting; below-threshold, completed or not-yet-reported works may return no result, which does not mean no works exist. Progress follows the official system.
 - Status is date-derived; approved-but-not-started or unrecorded extensions cannot be known from open data. On-site status follows the competent authority and site notice board.
 - Coordinates are converted from TWD97 TM2 to WGS84 and are approximate points, not work-area boundaries.
+- OGC/WFS/WMS publish only the four NTPC road-excavation status collections (status date-derived); "all" also holds any underivable-status (unknown) records, which appear in no status collection. WMS GetMap renders points as SVG/BMP only (coloured by status), no PNG; CRS84 / EPSG:4326 only.
 - Mobile 1999 calls near county borders may reach a neighbouring county; use a verified out-of-county number or the homepage. Emergency: 110 police, 119 fire/ambulance.
 
 ## Telegram query & push example

@@ -6,7 +6,7 @@ The service binds localhost only, needs no auth, and has **no write endpoints** 
 ## GET /api/health
 
 ```json
-{"status":"ok","service":"taiwan-public-works-map","version":"1.1.0"}
+{"status":"ok","service":"taiwan-public-works-map","version":"1.3.0"}
 ```
 
 ## GET /api/works
@@ -51,3 +51,49 @@ Source catalog with 2026-12-25 live-test results: integrated vs link-only source
 ```bash
 curl http://127.0.0.1:8919/api/sources
 ```
+
+## OGC API - Features / WFS 2.0 / WMS 1.3.0（v1.3.0）
+
+新北市道路挖掘以四個 collections／圖層發布，依推導施工狀態分：`ntpc-road-excavation`（全部，含無法推導狀態 unknown 者）、`ntpc-road-excavation-ongoing`（施工中）、`ntpc-road-excavation-future`（未開工）、`ntpc-road-excavation-ended`（已結束）。狀態依核准起訖與今日（Asia/Taipei）推導，非官方進度百分比；查無資料不代表無工程；上游失敗回 `502`，不回空 collection 假裝無工程。個資欄位解析時已捨棄，OGC 輸出僅機關／廠商公司名稱。
+New Taipei City road excavation works as four collections/layers by derived status: all (including any unknown-status records), ongoing, not started, ended. Status is date-derived, not official progress; no feature never means no works exist; upstream failure returns `502`, never a faked empty collection. Personal fields are discarded at parse time.
+
+### GET /ogc · /ogc/conformance · /ogc/collections · /ogc/collections/{id}
+
+Landing page、conformance（core + geojson）、collections 清單（含 `numberMatched` 與資料推導 extent）與單一 collection。未知 collection 回 `404 {code,description}`。
+
+### GET /ogc/collections/{id}/items · /ogc/collections/{id}/items/{fid}
+
+GeoJSON `FeatureCollection`（`application/geo+json`，座標 CRS84 `[lng,lat]`，無座標者 `geometry:null`），properties 欄位同 `/api/works`。
+
+| 參數 Param | 說明 Description |
+|---|---|
+| `limit` | 每頁筆數，預設 100、上限 1000 Page size (default 100, max 1000) |
+| `offset` | 起始偏移 Offset；回傳含 `numberMatched`/`numberReturned` 與 self/next/prev links |
+| `bbox` | `minLon,minLat,maxLon,maxLat`（CRS84）；無座標者不入選；格式錯誤回 400 |
+| `q` / `district` / `type` | 同 `/api/works` 關鍵字／行政區／案件類別 Keyword / district / case type |
+
+```bash
+curl http://127.0.0.1:8919/ogc/collections
+curl "http://127.0.0.1:8919/ogc/collections/ntpc-road-excavation-ongoing/items?limit=5"
+curl "http://127.0.0.1:8919/ogc/collections/ntpc-road-excavation/items?bbox=121.40,24.94,121.48,25.00"
+```
+
+### GET /wfs?service=WFS&version=2.0.0&request=...
+
+`GetCapabilities`／`DescribeFeatureType`／`GetFeature`。`typeNames=publicworks:ntpc-road-excavation-ongoing`（可逗號多值，`all` 為四個全取；省略預設全部），`count`（預設 1000、上限 10000）／`startIndex`、`bbox`（CRS84 lon,lat）、`q`／`district`／`type`；`outputFormat=application/geo+json` 回 GeoJSON，否則 GML 3.2（`gml:id="f{caseid}"`）。未知 typeNames 回 400 OWS exception。
+
+```bash
+curl "http://127.0.0.1:8919/wfs?service=WFS&version=2.0.0&request=GetCapabilities"
+curl "http://127.0.0.1:8919/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=publicworks:ntpc-road-excavation-ongoing&count=5&outputFormat=application/geo+json"
+```
+
+### GET /wms?service=WMS&version=1.3.0&request=...
+
+`GetCapabilities`／`GetMap`／`GetFeatureInfo`。圖層名同 collections（`layers=`／`query_layers=`，`all` 為四層全取，省略預設全部）。`GetMap` 點位渲染依狀態著色（施工中綠、未開工藍、已結束灰），`format=image/svg+xml`（預設）或 `image/bmp`，無 PNG；`width`／`height` 64–2048。軸序：WMS 1.3.0 `crs=EPSG:4326` 時 bbox 為 `minLat,minLon,maxLat,maxLon`，`crs=CRS:84` 為 `minLon,minLat,maxLon,maxLat`。`GetFeatureInfo` 以 `i`/`j`（或 `x`/`y`）像素座標回最近 12px 內 feature 的 GeoJSON。
+
+```bash
+curl "http://127.0.0.1:8919/wms?service=WMS&version=1.3.0&request=GetCapabilities"
+curl "http://127.0.0.1:8919/wms?service=WMS&version=1.3.0&request=GetMap&layers=ntpc-road-excavation-ongoing&bbox=121.28,24.67,122.01,25.30&width=800&height=600&format=image/svg+xml&crs=CRS:84" -o map.svg
+```
+
+QGIS：新增 WFS/WMS 連線或 OGC API - Features 連線，URL 填 `http://127.0.0.1:8919/wfs`、`/wms` 或 `/ogc`（服務僅綁 localhost；遠端使用請自行以反向代理／隧道暴露並評估風險）。In QGIS, add a WFS/WMS or OGC API - Features connection pointing at `http://127.0.0.1:8919/wfs`, `/wms` or `/ogc` (localhost only; expose remotely only via your own proxy/tunnel after risk assessment).

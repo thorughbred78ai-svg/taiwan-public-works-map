@@ -17,6 +17,10 @@ if __name__ == "__main__":
     print("matched:", data["matched"], "upstream:", data["total_upstream"])
     for w in data["works"][:5]:
         print(w["district"], w["name"], w["start"], "~", w["end"], w["status"])
+    cols = get("/ogc/collections")
+    print("ogc collections:", [(c["id"], c["numberMatched"]) for c in cols["collections"]])
+    items = get("/ogc/collections/ntpc-road-excavation-ongoing/items", limit=5)
+    print("ogc ongoing matched:", items["numberMatched"])
     src = get("/api/sources")
     print("citizen oversight:", src["hotlines"]["citizen_oversight"]["phone"])
     print("counties:", len(src["hotlines"]["counties"]))
