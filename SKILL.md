@@ -1,6 +1,6 @@
 ---
 name: taiwan-public-works-map
-description: "台灣公共工程分布與施工狀態查詢：地址/工程名稱快速查詢、Leaflet GIS分布圖（OSM/NLSC）、推導施工狀態（施工中/未開工/已結束）、工程會公共工程概要查詢入口、全民督工0800-009-609與22縣市1999陳情專線彙整；即時串接新北市道路挖掘開放資料，工程會與其他縣市來源實測後誠實標示官方連結。Taiwan public works map and construction status: address/project search, Leaflet GIS map, derived status, PCC public-works summary entry, citizen-oversight and county 1999 hotlines; live NTPC road-excavation open data, other sources honestly link-only after live tests. 使用者要查某地址或工程名稱附近/名稱的公共工程施工狀態、公共工程分布、或全民督工/縣市陳情專線時。Use for public-works status near an address, project search, distribution map, or oversight/complaint hotlines."
+description: "台灣公共工程分布與施工狀態查詢：地址/工程名稱快速查詢、MapLibre GL JS GIS分布圖（OSM/NLSC）、推導施工狀態（施工中/未開工/已結束）、工程會公共工程概要查詢入口、全民督工0800-009-609與22縣市1999陳情專線彙整；即時串接新北市道路挖掘開放資料，工程會與其他縣市來源實測後誠實標示官方連結。Taiwan public works map and construction status: address/project search, MapLibre GL JS GIS map, derived status, PCC public-works summary entry, citizen-oversight and county 1999 hotlines; live NTPC road-excavation open data, other sources honestly link-only after live tests. 使用者要查某地址或工程名稱附近/名稱的公共工程施工狀態、公共工程分布、或全民督工/縣市陳情專線時。Use for public-works status near an address, project search, distribution map, or oversight/complaint hotlines."
 ---
 
 # 台灣公共工程分布與施工狀態查詢平台（taiwan-public-works-map）
@@ -33,7 +33,7 @@ curl http://127.0.0.1:8919/api/health   # 先確認服務已啟動
 
 | 方法 Method | 路徑 Path | 說明 Description | 輸入 Input | 輸出 Output |
 |---|---|---|---|---|
-| GET | `/` | 網頁介面（雙語、Leaflet 地圖）Web UI | - | HTML |
+| GET | `/` | 網頁介面（雙語、MapLibre GL JS 地圖）Web UI | - | HTML |
 | GET | `/api/health` | 健康檢查 | - | JSON {status,service,version} |
 | GET | `/api/works` | 工程查詢（名稱/地址/機關/廠商、行政區、類別、推導狀態） | query q?,district?,type?,status?=ongoing\|future\|ended\|all,refresh?=1 | JSON {matched,total_upstream,stats,works,points} |
 | GET | `/api/export.csv` | 去識別 CSV 下載 | query 同 /api/works | CSV |

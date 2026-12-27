@@ -1,6 +1,6 @@
 # Taiwan Public Works Map — What is being built near you?
 
-> **Pain point:** Residents cannot track nearby construction status. This Leaflet GIS maps public works with derived status and citizen-oversight hotlines.
+> **Pain point:** Residents cannot track nearby construction status. This MapLibre GL JS GIS maps public works with derived status and citizen-oversight hotlines.
 
 [English](#english) | [繁體中文](#zh-tw)
 
@@ -28,10 +28,10 @@
 
 創作者：HHHuang。授權：MIT（見 LICENSE）。**非官方平台，與行政院公共工程委員會及各地方政府無隸屬關係；查詢結果應經專業判斷後使用，不得作為行政處分或歸責認定之唯一依據。**
 
-Rust axum 單一服務（綁 `127.0.0.1:8919`，前端內嵌 binary；地圖 Leaflet CDN + OpenStreetMap／國土測繪中心 NLSC 圖磚，需網路），資料來源為行政院公共工程委員會與台灣各地方政府公開資訊平台，逐一實測後決定串接或連結導向：
+Rust axum 單一服務（綁 `127.0.0.1:8919`，前端內嵌 binary；地圖 MapLibre GL JS CDN + OpenStreetMap／國土測繪中心 NLSC 圖磚，需網路），資料來源為行政院公共工程委員會與台灣各地方政府公開資訊平台，逐一實測後決定串接或連結導向：
 
 - **地址／工程名稱快速查詢**：關鍵字查工程名稱、施工地點（地址）、申請／主辦單位、施工廠商、行政區；行政區、案件類別（一般／民生／新建房屋／緊急／計畫）、施工狀態篩選；統計卡與清單（上限 300 筆並標明）、去識別 CSV 下載
-- **公共工程分布 GIS 圖台**：Leaflet，底圖 OSM／NLSC EMAP 切換，點位依狀態著色（施工中綠、未開工藍、已結束灰），popup 含工程名稱、地點、機關、廠商、核准期間、狀態
+- **公共工程分布 GIS 圖台**：MapLibre GL JS，底圖 OSM／NLSC EMAP 切換，點位依狀態著色（施工中綠、未開工藍、已結束灰），popup 含工程名稱、地點、機關、廠商、核准期間、狀態
 - **施工狀態**：依核准起訖日期與今日（Asia/Taipei）推導施工中／未開工／已結束，介面與 API 明示為推導值、非官方進度百分比
 - **工程會公共工程概要查詢入口**：連結至行政院公共工程委員會「公共工程雲端服務網」公共工程概要查詢（<https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001>），可依標案名稱／執行機關查詢工程概要、施工地點與進度；僅限 100 萬元以上在建工程、由執行機關按月填報，無公開 API，本平台僅官方連結導向，不串接、不代查、不儲存查詢結果
 - **全民督工及各縣市陳情專線彙整**：全民督工通報專線 0800-009-609＋官方通報系統連結、工程會總機 02-8789-7500、政府電子採購網客服 0800-080-512、閒置公共設施通報 0800-085-854、22 縣市 1999（境內撥打；外縣市號碼僅列已查證者：臺北 02-27208889、新北 02-29603456、桃園 03-2189000、彰化 04-7531999，其餘導向縣市政府官網）
@@ -76,10 +76,10 @@ Rust axum 單一服務（綁 `127.0.0.1:8919`，前端內嵌 binary；地圖 Lea
 
 Creator: HHHuang. License: MIT (see LICENSE). **Unofficial platform, not affiliated with the Public Construction Commission or any local government; results require professional judgement and must not be the sole basis for administrative action or liability findings.**
 
-A single Rust axum service (binds `127.0.0.1:8919`, front end embedded; Leaflet CDN map with OpenStreetMap / NLSC tiles, network required) over Public Construction Commission and local-government public information, each source live-tested before integration:
+A single Rust axum service (binds `127.0.0.1:8919`, front end embedded; MapLibre GL JS CDN map with OpenStreetMap / NLSC tiles, network required) over Public Construction Commission and local-government public information, each source live-tested before integration:
 
 - **Address / project search**: keyword over project name, site address, agency, contractor and district; district, case-type and status filters; statistics, list (capped at 300 rows, labelled) and de-identified CSV download
-- **GIS distribution map**: Leaflet with OSM / NLSC basemap switch; points coloured by status (ongoing green, not started blue, ended grey) with detail popups
+- **GIS distribution map**: MapLibre GL JS with OSM / NLSC basemap switch; points coloured by status (ongoing green, not started blue, ended grey) with detail popups
 - **Construction status**: derived from approved start/end dates versus today (Asia/Taipei), explicitly labelled as derived, not an official progress percentage
 - **PCC public-works summary entry**: links to the Public Construction Commission cloud-service summary search (<https://pcic.pcc.gov.tw/pwc-web/service/bidCaa001>); search by tender name or executing agency for the project summary, construction site and progress. In-construction projects of NT$1 million or more only, reported monthly by agencies; no public API, so this platform only links to the official entry and does not integrate, query on your behalf, or store results
 - **Citizen oversight & complaint hotlines**: PCC citizen-oversight 0800-009-609 with official reporting link, PCC switchboard, e-procurement support, idle-facilities hotline, and 1999 for all 22 counties/cities (out-of-county numbers only where verified; otherwise the official homepage)
@@ -115,3 +115,8 @@ A single Rust axum service (binds `127.0.0.1:8919`, front end embedded; Leaflet 
 ## Telegram query & push example
 
 [`telegram/`](telegram/) contains a standard-library Python bot example: `/works`, `/district`, `/future`, `/sources` queries plus new-works subscription pushes. Token via environment only, chat-ID allow-list; see [telegram/README.md](telegram/README.md).
+
+## 地圖引擎 / Map engine
+
+- 繁體中文：互動地圖使用 MapLibre GL JS 4.7.1 與 OpenFreeMap 向量圖磚（OpenStreetMap 資料）；NLSC 臺灣通用電子地圖與 WMS 疊圖仍可切換。縮放、拖曳、popup 與搜尋行為維持不變；無資料或無法判讀時不標示安全。
+- English: Interactive maps use MapLibre GL JS 4.7.1 with OpenFreeMap vector tiles (OpenStreetMap data); NLSC e-Map raster and WMS overlays remain switchable. Zoom, pan, popups and search are preserved; missing or cannot-judge data is never shown as safe.
