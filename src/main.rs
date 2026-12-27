@@ -635,7 +635,7 @@ async fn make_listener(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
         std_listener.set_nonblocking(true)?;
         tokio::net::TcpListener::from_std(std_listener)
     } else {
-        tokio::net::TcpListener::bind(addr).await
+        tokio::net::TcpListener::bind(&addr).await
     }
 }
 
@@ -653,10 +653,13 @@ async fn main() {
         .route("/api/export.csv", get(export_csv))
         .with_state(AppState::default());
     spawn_idle_exit();
-    let addr = format!("127.0.0.1:{port}");
-    let listener = make_listener(&addr).await.expect("bind listener");
+    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
+    let listener = match make_listener(&addr).await {
+        Ok(v) => v,
+        Err(e) => { eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); }
+    };
     println!("taiwan-public-works-map listening on http://{addr}");
-    axum::serve(listener, app).await.expect("serve");
+    if let Err(e) = axum::serve(listener, app).await { eprintln!("error: server failed: {e}"); std::process::exit(1); }
 }
 
 #[cfg(test)]
