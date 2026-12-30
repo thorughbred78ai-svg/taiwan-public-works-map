@@ -31,8 +31,7 @@
 // the official citizen-oversight channel (0800-009-609) or local 1999.
 
 #[cfg(feature = "mimalloc")]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+service_core::define_global_allocator!();
 
 use axum::{
     extract::{Query, State},
@@ -84,26 +83,11 @@ fn now_secs() -> u64 {
 
 /// Civil date (y, m, d) for days since Unix epoch (Howard Hinnant algorithm).
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
+    tw_data_utils::civil_from_days(z)
 }
 
 fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
-    let doy = (153 * mp + 2) / 5 + d as u64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
+    tw_data_utils::days_from_civil(y, m, d)
 }
 
 /// Today in Asia/Taipei as days since epoch.
@@ -403,7 +387,7 @@ async fn works_handler(
 }
 
 fn csv_escape(t: &str) -> String {
-    format!("\"{}\"", t.replace('"', "\"\""))
+    tw_data_utils::csv_escape(t)
 }
 
 async fn export_csv(
@@ -565,16 +549,7 @@ fn collection_json(id: &str, works: &[Work]) -> Value {
 }
 
 fn parse_bbox(s: &str) -> Option<(f64, f64, f64, f64)> {
-    let v: Vec<f64> = s
-        .split(',')
-        .map(|x| x.trim().parse::<f64>())
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    if v.len() >= 4 && v[0] < v[2] && v[1] < v[3] {
-        Some((v[0], v[1], v[2], v[3]))
-    } else {
-        None
-    }
+    ogc_features::parse_bbox_tuple(s)
 }
 
 fn in_bbox(w: &Work, bb: Option<(f64, f64, f64, f64)>) -> bool {
@@ -813,11 +788,7 @@ async fn ogc_item(
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
+    tw_data_utils::xml_escape(s)
 }
 
 fn kv_lower(
@@ -1351,45 +1322,14 @@ async fn index() -> impl IntoResponse {
     Html(INDEX)
 }
 
-// systemd socket activation + idle auto-exit (no extra dependencies).
-static LAST_ACTIVITY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// systemd socket activation + idle auto-exit via service-core.
+fn activity() -> &'static std::sync::Arc<service_core::Activity> {
+    static ACT: std::sync::OnceLock<std::sync::Arc<service_core::Activity>> = std::sync::OnceLock::new();
+    ACT.get_or_init(|| std::sync::Arc::new(service_core::Activity::new()))
+}
 
 fn touch_activity() {
-    LAST_ACTIVITY.store(now_secs(), std::sync::atomic::Ordering::Relaxed);
-}
-
-fn spawn_idle_exit() {
-    touch_activity();
-    let timeout: u64 = std::env::var("IDLE_TIMEOUT_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(600);
-    if timeout == 0 {
-        return;
-    }
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(10));
-        let last = LAST_ACTIVITY.load(std::sync::atomic::Ordering::Relaxed);
-        if now_secs().saturating_sub(last) >= timeout {
-            println!("idle timeout ({timeout}s) reached, exiting");
-            std::process::exit(0);
-        }
-    });
-}
-
-async fn make_listener(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
-    let listen_fds: i32 = std::env::var("LISTEN_FDS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    if listen_fds >= 1 {
-        use std::os::unix::io::FromRawFd;
-        let std_listener = unsafe { std::net::TcpListener::from_raw_fd(3) };
-        std_listener.set_nonblocking(true)?;
-        tokio::net::TcpListener::from_std(std_listener)
-    } else {
-        tokio::net::TcpListener::bind(&addr).await
-    }
+    activity().touch();
 }
 
 #[tokio::main]
@@ -1413,9 +1353,10 @@ async fn main() {
         .route("/wfs", get(wfs))
         .route("/wms", get(wms))
         .with_state(AppState::default());
-    spawn_idle_exit();
-    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
-    let listener = match make_listener(&addr).await {
+    let idle_secs = service_core::idle_secs_from_env();
+    let act = activity().clone();
+    let addr = service_core::resolve_bind(std::env::var("BIND_ADDR").ok().as_deref(), None, port);
+    let listener = match service_core::runtime::make_listener(&addr).await {
         Ok(v) => v,
         Err(e) => {
             eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)");
@@ -1423,7 +1364,10 @@ async fn main() {
         }
     };
     println!("taiwan-public-works-map listening on http://{addr}");
-    if let Err(e) = axum::serve(listener, app).await {
+    if let Err(e) = axum::serve(listener, app)
+        .with_graceful_shutdown(service_core::runtime::shutdown_signal(act, idle_secs))
+        .await
+    {
         eprintln!("error: server failed: {e}");
         std::process::exit(1);
     }
