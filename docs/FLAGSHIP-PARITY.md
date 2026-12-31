@@ -1,0 +1,21 @@
+# Flagship parity (Batch C, 2026-12-31) — taiwan-public-works-map
+
+Creator: HHHuang. License: MIT.
+
+- Theme: Primer tokens + Linear type/radius/shadow, day/night toggle
+  (additive CSS/JS only; original layout and operations unchanged).
+- Six-language UI: partial translation (AI card + main copy), labelled.
+- Local AI: `GET /api/ai/status`, `POST /api/ai/start|stop` — gate only,
+  shared Ollama untouched; load/temperature downshift (>=85C smaller
+  model, >=90C inference deferred, no cloud escalation); unreadable
+  load/temperature is `cannot_judge`, never idle/safe.
+- Evidence: `GET /api/evidence`; PMTiles 單檔圖磚見 /api/pmtiles 與 /pmtiles/{collection}.pmtiles；無幾何/超上限回 cannot_judge，不假造空檔
+- Offline: local service starts offline; CDN/tiles/upstream realtime
+  data need connectivity; stale/missing offline data is not a safety
+  conclusion. No service worker unless stated elsewhere in this repo.
+- Screenshot: headless retake degraded (MapLibre tiles/WebGL blank, 20KB vs
+  original 508KB), so original docs/screenshot.png was restored; retake
+  on a real screen pending Frank confirmation.
+- Verification: cargo check/build + service restart + curl (see batch
+  report); cargo audit (RustSec) run this batch. Not committed/pushed
+  pending Frank confirmation.

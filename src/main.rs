@@ -1332,13 +1332,128 @@ fn touch_activity() {
     activity().touch();
 }
 
+
+// ---- Batch C flagship parity: local AI gate + evidence labelling ----
+// Start/stop toggles only this service's AI gate (shared Ollama untouched).
+// Load/temperature: >=90C defers, >=85C downshifts (see ai_status.rs);
+// unreadable load/temperature is cannot_judge, never "idle/safe".
+mod ai_status;
+static AI_GATE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+async fn ai_status_h() -> axum::Json<serde_json::Value> {
+    axum::Json(ai_status::status_json(
+        AI_GATE.load(std::sync::atomic::Ordering::Relaxed)))
+}
+async fn ai_start_h() -> axum::Json<serde_json::Value> {
+    AI_GATE.store(true, std::sync::atomic::Ordering::Relaxed);
+    ai_status_h().await
+}
+async fn ai_stop_h() -> axum::Json<serde_json::Value> {
+    AI_GATE.store(false, std::sync::atomic::Ordering::Relaxed);
+    ai_status_h().await
+}
+async fn evidence_h() -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({
+        "schema": "tw-evidence-label/1",
+        "evidence_classes": ["observed","satellite","model","registry",
+                             "statistics","cannot_judge"],
+        "pmtiles": "available",
+        "pmtiles_note_zh": "PMTiles 單檔圖磚見 /api/pmtiles 與 /pmtiles/{collection}.pmtiles；無幾何/超上限回 cannot_judge，不假造空檔",
+        "pmtiles_note_en": "PMTiles single-file tiles: /api/pmtiles and /pmtiles/{collection}.pmtiles; no-geometry/over-cap returns cannot_judge, never an empty archive",
+        "cannot_judge_note": "cannot_judge 不代表安全/良好；缺資料不臆測",
+        "creator": "HHHuang", "license": "MIT"
+    }))
+}
+
+
+// ---- Batch C: PMTiles v3 (flagship parity, GIS-applicable package) ----
+// GET /pmtiles/{id}.pmtiles?max_zoom=10 generated on demand from the same
+// live OGC collection features; Range supported. No geometry / over cap /
+// upstream failure => cannot_judge, never an empty or guessed archive.
+mod pmtiles;
+#[derive(Deserialize, Default)]
+struct PmtilesQ { max_zoom: Option<u32> }
+fn pmtiles_cannot_judge(msg: &str) -> axum::response::Response {
+    (StatusCode::UNPROCESSABLE_ENTITY,
+     Json(json!({"code": "cannot_judge", "judgeable": false,
+                 "status": "cannot_judge", "description": msg}))).into_response()
+}
+async fn pmtiles_h(State(state): State<AppState>,
+                   axum::extract::Path(id): axum::extract::Path<String>,
+                   Query(q): Query<PmtilesQ>,
+                   headers: axum::http::HeaderMap) -> axum::response::Response {
+    let id = id.strip_suffix(".pmtiles").unwrap_or(&id).to_string();
+    if collection_status(&id).is_none() {
+        return pmtiles_cannot_judge("unknown collection; cannot_judge");
+    }
+    let max_zoom = q.max_zoom.unwrap_or(pmtiles::PMTILES_DEFAULT_MAX_ZOOM);
+    if max_zoom > pmtiles::PMTILES_MAX_ZOOM {
+        return pmtiles_cannot_judge("max_zoom out of range (0-14); cannot_judge");
+    }
+    let works = match ogc_fetch(&state).await {
+        Ok(w) => collection_works(&w, &id),
+        Err(e) => return pmtiles_cannot_judge(&format!("upstream fetch failed ({e}); cannot_judge, not empty/safe")),
+    };
+    let features: Vec<Value> = works.iter().map(feature_geojson).collect();
+    let Some(bbox) = geo_formats::features_bbox(&features) else {
+        return pmtiles_cannot_judge("collection has no geometry to tile; cannot_judge (not empty/safe)");
+    };
+    let feat_bboxes: Vec<[f64; 4]> = features.iter()
+        .filter_map(|f| f.get("geometry").and_then(geo_formats::geometry_bbox)).collect();
+    let mut candidates = 0usize;
+    for z in 0..=max_zoom {
+        let (x0, y0, x1, y1) = pmtiles::tile_range(bbox, z);
+        candidates += ((x1 - x0 + 1) * (y1 - y0 + 1)) as usize;
+    }
+    if candidates > pmtiles::PMTILES_MAX_TILES {
+        return pmtiles_cannot_judge("tile count would exceed cap; retry with a lower max_zoom; cannot_judge");
+    }
+    let mut tiles = Vec::new();
+    for z in 0..=max_zoom {
+        let (x0, y0, x1, y1) = pmtiles::tile_range(bbox, z);
+        for x in x0..=x1 { for y in y0..=y1 {
+            let Some(tb) = geo_formats::mercator_tile_bbox(z, x, y) else { continue };
+            if !feat_bboxes.iter().any(|fb| geo_formats::bbox_intersects(*fb, tb)) { continue; }
+            if let Some(bytes) = geo_formats::encode_mvt(&id, &features, z, x, y) {
+                tiles.push((z, x, y, bytes));
+            }
+        }}
+    }
+    if tiles.is_empty() {
+        return pmtiles_cannot_judge("no tiles generated; cannot_judge (not empty/safe)");
+    }
+    let metadata = json!({
+        "name": id, "format": "pbf", "type": "overlay",
+        "description": "Generated on demand from live NTPC road-excavation collection features. Features without geometry are excluded and never guessed; missing data is cannot_judge, never safe. Status is date-derived, not official progress. Not certified.",
+        "vector_layers": [{"id": id, "fields": {}}],
+        "languages": ["zh-TW", "en", "ja", "ko", "fr", "de"],
+        "i18n_note": "Six-language UI is partial (AI card + main copy); untranslated content remains zh-TW/en, labelled in UI.",
+        "evidence_classes": ["registry", "cannot_judge"],
+    }).to_string();
+    let archive = pmtiles::build_pmtiles(tiles, &metadata, bbox, 0, max_zoom);
+    pmtiles::pmtiles_response(archive, &format!("{id}.pmtiles"), &headers)
+}
+async fn pmtiles_info_h() -> Json<Value> {
+    Json(json!({
+        "service": "taiwan-public-works-map",
+        "format": "PMTiles v3 (MVT, uncompressed, generated on demand)",
+        "endpoint": "/pmtiles/{collection}.pmtiles?max_zoom=10",
+        "max_zoom_range": [0, pmtiles::PMTILES_MAX_ZOOM],
+        "range_requests": "supported (single range, 206)",
+        "collections": COLLECTIONS.iter().map(|c| c.0).collect::<Vec<_>>(),
+        "languages": ["zh-TW", "en", "ja", "ko", "fr", "de"],
+        "limitations": "Features without geometry are excluded and never guessed; no-geometry / over-cap / upstream-failure requests return cannot_judge, never an empty archive. Self-tested locally only, not certified.",
+        "judgeable": true,
+    }))
+}
+
 #[tokio::main]
 async fn main() {
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(8919);
-    let app = Router::new()
+    let app = Router::new().route("/api/ai/status", axum::routing::get(ai_status_h)).route("/api/ai/start", axum::routing::post(ai_start_h)).route("/api/ai/stop", axum::routing::post(ai_stop_h)).route("/api/evidence", axum::routing::get(evidence_h)).route("/api/pmtiles", axum::routing::get(pmtiles_info_h)).route("/pmtiles/{id}", axum::routing::get(pmtiles_h))
         .route("/", get(index))
         .route("/api/health", get(health))
         .route("/api/sources", get(sources_handler))
